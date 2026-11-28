@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""窓口(`server.py`)と設定(`localai/config.py`)の試し。どのマシンでも動く(標準のライブラリだけ。worker は偽物)。
+
+    python3 tests/test_server.py
+"""
+
+from __future__ import annotations
+
+import base64
+import http.client
+import json
+import os
+import socket
+import sys
+import tempfile
+import textwrap
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import server  # noqa: E402
+from localai import config as configmod  # noqa: E402
+from localai import speechparts  # noqa: E402
+
+FAKE_WORKER = textwrap.dedent('''
+    import base64, json, sys
+    print(json.dumps({"type": "ready", "model": "fake"}), flush=True)
+    for line in sys.stdin:
+        req = json.loads(line)
+        if req.get("type") == "wake":
+            print(json.dumps({"type": "awake", "id": req["id"]}), flush=True)
+        elif "audio" in req:
+            n = len(base64.b64decode(req["audio"]))
+            print(json.dumps({"type": "text", "id": req["id"], "text": f"{n} バイト", "lang": "ja", "audio_seconds": 1.0, "model_seconds": 0.1, "segments": 1}), flush=True)
+        else:
+            wav = base64.b64encode(("音:" + req["text"]).encode()).decode()
+            print(json.dumps({"type": "audio", "id": req["id"], "wav": wav, "audio_seconds": 1.0, "synth_seconds": 0.1, "voice": "fake"}), flush=True)
+''')
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def wait_for(check, seconds: float = 10) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if check():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+class Settings(unittest.TestCase):
+    def test_defaults(self):
+        c = configmod.Config.from_env({})
+        self.assertEqual((c.hosts, c.port, c.mode, c.token), (["127.0.0.1"], 3041, "keep", None))
+
+    def test_values_from_env(self):
+        c = configmod.Config.from_env({
+            "LOCAL_AI_HOSTS": "127.0.0.1, 192.168.1.10,", "LOCAL_AI_PORT": "3044", "LOCAL_AI_MODE": "IDLE",
+            "LOCAL_AI_IDLE_SECONDS": "30", "LOCAL_AI_TOKEN": " abc ", "LOCAL_AI_DATA_DIR": "~/x",
+        })
+        self.assertEqual((c.hosts, c.port, c.mode, c.idle_seconds, c.token), (["127.0.0.1", "192.168.1.10"], 3044, "idle", 30.0, "abc"))
+        self.assertEqual(c.data_dir, Path("~/x").expanduser())
+
+    def test_wrong_mode(self):
+        with self.assertRaises(ValueError):
+            configmod.Config.from_env({"LOCAL_AI_MODE": "always"})
+
+    def test_env_file_does_not_override(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".env"
+            path.write_text('# メモ\nLOCAL_AI_TEST_A="from file"\nexport LOCAL_AI_TEST_B=2\nLOCAL_AI_TEST_C=3\n\nnot a line\n')
+            with mock.patch.dict(os.environ, {"LOCAL_AI_TEST_C": "env"}):
+                self.assertEqual(configmod.load_env_file(path), path)
+                self.assertEqual((os.environ["LOCAL_AI_TEST_A"], os.environ["LOCAL_AI_TEST_B"], os.environ["LOCAL_AI_TEST_C"]), ("from file", "2", "env"))
+            self.assertIsNone(configmod.load_env_file(Path(tmp) / "none"))
+            for k in ("LOCAL_AI_TEST_A", "LOCAL_AI_TEST_B"):
+                os.environ.pop(k, None)
+
+
+class TimingFrom(unittest.TestCase):
+    def test_none_and_values(self):
+        self.assertIsNone(speechparts.timing_from(None))
+        t = speechparts.timing_from({"gap": 1.0, "later_gap": None, "max_chars": 120.0})
+        self.assertEqual((t.gap, t.later_gap, t.max_chars, t.min_clause), (1.0, None, 120, 3.0))
+
+    def test_rejects(self):
+        for bad in ([], {"seconds_per_char": {}}, {"gap": "1"}, {"gap": True}, {"max_chars": 0}, {"max_chars": 301}):
+            with self.assertRaises(ValueError, msg=bad):
+                speechparts.timing_from(bad)
+
+
+class ServerTest(unittest.TestCase):
+    mode = "idle"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        script = Path(self.tmp.name) / "fake.py"
+        script.write_text(FAKE_WORKER)
+        voices = Path(self.tmp.name) / "voices.json"
+        voices.write_text(json.dumps({"a": {"name": "声 A", "refs": {"ja": {}, "en": {}}}, "b": {"refs": {"ja": {}}}}))
+        self.config = configmod.Config(hosts=["127.0.0.1"], port=free_port(), data_dir=Path(self.tmp.name), mode=self.mode, idle_seconds=600, voices=voices, voice="a")
+        argv = [sys.executable, str(script)]
+        server.log = lambda text: None
+        server.App.log = staticmethod(lambda text: None)
+        self.app = server.App(self.config, stt_argv=argv, tts_argv=argv)
+        for w in (self.app.stt, self.app.tts):
+            w.log = lambda text: None
+        self.listener = server.Listener(self.app, server.make_handler(self.app, "kagi"))
+        self.listener.try_bind()
+
+    def tearDown(self):
+        self.listener.shutdown()
+        for w in (self.app.stt, self.app.tts):
+            w._stop()
+        self.tmp.cleanup()
+
+    def call(self, method: str, path: str, body: bytes | None = None, token: str | None = "kagi") -> tuple[int, bytes]:
+        conn = http.client.HTTPConnection("127.0.0.1", self.config.port, timeout=10)
+        conn.request(method, path, body=body, headers={"Authorization": f"Bearer {token}"} if token else {})
+        r = conn.getresponse()
+        data = r.read()
+        conn.close()
+        return r.status, data
+
+    def post_json(self, path: str, body: dict) -> tuple[int, dict]:
+        status, data = self.call("POST", path, json.dumps(body).encode())
+        return status, json.loads(data)
+
+
+class Api(ServerTest):
+    def test_health_needs_no_token_and_others_do(self):
+        self.assertEqual(self.call("GET", "/health", token=None), (200, b'{"ok": true}'))
+        self.assertEqual(self.call("GET", "/api/status", token=None)[0], 401)
+        self.assertEqual(self.call("GET", "/api/status", token="chigau")[0], 401)
+        self.assertEqual(self.call("POST", "/api/mode", b'{"mode": "off"}', token=None)[0], 401)
+
+    def test_status(self):
+        status, data = self.call("GET", "/api/status")
+        body = json.loads(data)
+        self.assertEqual(status, 200)
+        self.assertEqual((body["mode"], body["hosts"], body["port"]), ("idle", {"127.0.0.1": "listening"}, self.config.port))
+        self.assertEqual(body["workers"]["stt"]["state"], "stopped")
+
+    def test_voices(self):
+        status, data = self.call("GET", "/api/voices")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(data), {"default": "a", "voices": [{"id": "a", "name": "声 A", "langs": ["en", "ja"]}, {"id": "b", "name": "b", "langs": ["ja"]}]})
+
+    def test_transcribe_and_speak(self):
+        status, data = self.call("POST", "/api/transcribe?lang=ja", b"12345")
+        self.assertEqual((status, json.loads(data)["text"]), (200, "5 バイト"))
+        status, data = self.call("POST", "/api/speak", json.dumps({"text": "こんにちは。"}).encode())
+        self.assertEqual((status, data.decode()), (200, "音:こんにちは。"))
+        self.assertEqual(self.call("GET", "/api/none")[0], 404)
+
+    def test_speak_stream_with_timing(self):
+        text = "一つ目の文です。二つ目の文です。三つ目の文です。"
+        status, data = self.call("POST", "/api/speak-stream", json.dumps({"text": text, "timing": {"max_chars": 9}}).encode())
+        rows = [json.loads(line) for line in data.decode().splitlines()]
+        self.assertEqual(status, 200)
+        self.assertEqual(rows[0]["speech"], self.app.speech_parts(text, None, speechparts.Timing(max_chars=9)))
+        self.assertEqual(rows[0]["parts"], len(rows) - 1)
+        self.assertEqual(self.call("POST", "/api/speak-stream", json.dumps({"text": text, "timing": {"nope": 1}}).encode())[0], 400)
+
+
+class Modes(ServerTest):
+    def test_off_stops_and_refuses_then_idle_allows(self):
+        self.assertEqual(self.call("POST", "/api/transcribe", b"1")[0], 200)
+        self.assertEqual(self.app.stt.status()["state"], "ready")
+        status, body = self.post_json("/api/mode", {"mode": "off"})
+        self.assertEqual((status, body["mode"], body["workers"]["stt"]["state"]), (200, "off", "stopped"))
+        status, data = self.call("POST", "/api/transcribe", b"1")
+        self.assertEqual(status, 503)
+        self.assertIn("off", json.loads(data)["error"])
+        self.assertEqual(self.call("POST", "/api/speak", json.dumps({"text": "あ。"}).encode())[0], 503)
+        self.call("POST", "/api/warmup", b"{}")  # off のときは起こさない
+        time.sleep(0.3)
+        self.assertEqual(self.app.stt.status()["state"], "stopped")
+        self.assertEqual(self.post_json("/api/mode", {"mode": "idle"})[0], 200)
+        self.assertEqual(self.call("POST", "/api/transcribe", b"1")[0], 200)
+
+    def test_wrong_mode(self):
+        status, body = self.post_json("/api/mode", {"mode": "always"})
+        self.assertEqual(status, 400)
+        self.assertEqual(self.app.mode, "idle")
+
+    def test_keep_starts_workers_and_never_idles_out(self):
+        status, body = self.post_json("/api/mode", {"mode": "keep"})
+        self.assertEqual(status, 200)
+        self.assertTrue(wait_for(lambda: all(w.status()["state"] == "ready" for w in (self.app.stt, self.app.tts))))
+        self.app.stt.last_used -= 10 ** 6
+        self.app.stt.stop_if_idle()
+        self.assertEqual(self.app.stt.status()["state"], "ready")
+        # idle に戻すと、使われていない worker は降ろされる
+        self.post_json("/api/mode", {"mode": "idle"})
+        self.app.stt.last_used -= 10 ** 6
+        self.app.stt.stop_if_idle()
+        self.assertEqual(self.app.stt.status()["state"], "stopped")
+
+    def test_keep_restarts_a_stopped_worker_and_backs_off_on_failure(self):
+        self.app.set_mode("keep", start=False)
+        self.app._keep_up(self.app.stt)
+        self.assertEqual(self.app.stt.status()["state"], "ready")
+        self.app.stt.stop()
+        self.app.stt.argv = [sys.executable, "-c", "import sys; sys.exit(3)"]
+        self.app._keep_up(self.app.stt)
+        due, failures = self.app.retry["stt"]
+        self.assertEqual(failures, 1)
+        self.assertGreater(due, time.monotonic() + server.MAINTAIN_INTERVAL)
+        self.app._keep_up(self.app.stt)  # まだ時刻が来ていないので、試さない
+        self.assertEqual(self.app.retry["stt"][1], 1)
+
+
+class Listening(unittest.TestCase):
+    def test_unbindable_host_is_retried_and_others_still_listen(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = configmod.Config(hosts=["127.0.0.1", "192.0.2.123"], port=free_port(), data_dir=Path(tmp), mode="idle", voices=Path(tmp) / "v.json")
+            server.log = lambda text: None
+            app = server.App(config, stt_argv=["true"], tts_argv=["true"])
+            listener = server.Listener(app, server.make_handler(app, "kagi"))
+            try:
+                listener.try_bind()
+                self.assertEqual(app.hosts, {"127.0.0.1": "listening", "192.0.2.123": "waiting"})
+                listener.try_bind()  # 試し直しても、待ち受けているほうは、そのまま
+                self.assertEqual(list(listener.servers), ["127.0.0.1"])
+            finally:
+                listener.shutdown()
+
+
+class PrepareEnv(unittest.TestCase):
+    def test_expands_and_defaults(self):
+        with mock.patch.dict(os.environ, {"HF_HOME": "~/hf-x"}, clear=False):
+            os.environ.pop("LOCAL_AI_VOICE_DIR", None)
+            c = configmod.Config(data_dir=Path("/data/x"))
+            server.prepare_env(c)
+            self.assertEqual(os.environ["HF_HOME"], str(Path("~/hf-x").expanduser()))
+            self.assertEqual(os.environ["LOCAL_AI_VOICE_DIR"], "/data/x/voice")
+            self.assertEqual(os.environ["LOCAL_AI_DATA_DIR"], "/data/x")
+
+
+if __name__ == "__main__":
+    unittest.main()

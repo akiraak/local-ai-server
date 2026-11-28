@@ -1,0 +1,207 @@
+"""声の worker(子のプロセス)を起こして、頼む部品。標準のライブラリだけで動く。
+
+2026-11-27 に、2 つ目の使い手(`spark-ai-lab/apps/voice-chat/server/`)が出たので、`spark-ai-lab/apps/pm-voice/server/server.py` から移した。
+worker の側のやり取り(1 行ずつの JSON)は、文字にするほうが `stt.py`、読み上げるほうが `tts.py`。
+"""
+
+from __future__ import annotations
+
+import collections
+import json
+import queue
+import subprocess
+import threading
+import time
+
+
+def print_log(text: str) -> None:
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), text, flush=True)
+
+
+class Worker:
+    """声の worker。1 行ずつの JSON でやり取りする。最初に頼まれたときに起こし、しばらく頼まれなければ終わらせる。
+
+    1 度に 1 つずつ頼む(lock)。返事が来ない、worker が落ちた、のときは終わらせ、次の頼みで起こし直す。
+    """
+
+    def __init__(self, name: str, argv: list[str], idle_seconds: float, *, log=print_log, ready_timeout: float = 300, wake_timeout: float = 10):
+        self.name = name
+        self.argv = argv
+        self.idle_seconds = idle_seconds
+        self.log = log
+        #: 用意を待つ長さ(秒)。読み上げは、titan で 10〜14 秒(初めてのときは重みを読むのでもっと)。
+        self.ready_timeout = ready_timeout
+        #: `wake` の返事を待つ長さ(秒)。
+        self.wake_timeout = wake_timeout
+        self.lock = threading.Lock()
+        self.proc: subprocess.Popen | None = None
+        self.lines: queue.Queue | None = None
+        self.stderr_tail: collections.deque = collections.deque(maxlen=20)
+        self.state = "stopped"
+        self.ready: dict = {}
+        self.ready_seconds: float | None = None
+        self.last_used = time.monotonic()
+        self.seq = 0
+
+    def status(self) -> dict:
+        alive = self.proc is not None and self.proc.poll() is None
+        return {
+            "state": self.state if alive or self.state == "starting" else "stopped",
+            "pid": self.proc.pid if alive else None,
+            "readySeconds": self.ready_seconds,
+            "idleSeconds": round(time.monotonic() - self.last_used, 1) if alive else None,
+            "model": self.ready.get("model"),
+        }
+
+    def _pump(self, stream, q: queue.Queue) -> None:
+        for line in stream:
+            q.put(line)
+        stream.close()
+        q.put(None)
+
+    def _drain_stderr(self, stream) -> None:
+        for line in stream:
+            line = line.rstrip()
+            if line:
+                self.stderr_tail.append(line)
+                self.log(f"[{self.name}] {line}")
+        stream.close()
+
+    def _next(self, timeout: float) -> dict:
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError(f"{self.name} の worker から {timeout:.0f} 秒返事が無い")
+            try:
+                line = self.lines.get(timeout=remaining)
+            except queue.Empty:
+                continue
+            if line is None:
+                tail = " / ".join(list(self.stderr_tail)[-3:])
+                raise RuntimeError(f"{self.name} の worker が終わった({tail})")
+            try:
+                return json.loads(line)
+            except ValueError:
+                self.log(f"[{self.name}] JSON でない行: {line[:200]!r}")
+
+    def _start(self) -> None:
+        self.state = "starting"
+        self.ready, self.ready_seconds = {}, None
+        self.stderr_tail.clear()
+        began = time.monotonic()
+        self.log(f"{self.name} の worker を起こす: {' '.join(self.argv)}")
+        try:
+            proc = subprocess.Popen(
+                self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, encoding="utf-8", errors="replace", bufsize=1, start_new_session=True,
+            )
+        except OSError:
+            self.state = "stopped"
+            raise
+        self.proc, self.lines = proc, queue.Queue()
+        threading.Thread(target=self._pump, args=(proc.stdout, self.lines), daemon=True).start()
+        threading.Thread(target=self._drain_stderr, args=(proc.stderr,), daemon=True).start()
+        try:
+            while True:
+                row = self._next(self.ready_timeout)
+                if row.get("type") == "ready":
+                    break
+        except RuntimeError:
+            self._stop()
+            raise
+        self.ready = row
+        self.ready_seconds = round(time.monotonic() - began, 2)
+        self.state = "ready"
+        self.last_used = time.monotonic()
+        self.log(f"{self.name} の worker の用意ができた({self.ready_seconds} 秒、pid {proc.pid})")
+
+    def _stop(self) -> None:
+        proc, self.proc = self.proc, None
+        self.state = "stopped"
+        if proc is None:
+            return
+        try:
+            proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+    def _ensure(self) -> None:
+        if self.proc is None or self.proc.poll() is not None:
+            self._start()
+
+    def warmup(self) -> None:
+        with self.lock:
+            try:
+                self._ensure()
+            except (RuntimeError, OSError) as e:
+                self.log(f"{self.name} の worker を起こせなかった: {e}")
+
+    def request(self, payload: dict, timeout: float) -> dict:
+        with self.lock:
+            self._ensure()
+            self.seq += 1
+            rid = f"{self.name}-{self.seq}"
+            try:
+                self.proc.stdin.write(json.dumps(dict(payload, id=rid), ensure_ascii=False) + "\n")
+                self.proc.stdin.flush()
+                while True:
+                    row = self._next(timeout)
+                    if row.get("id") == rid:
+                        break
+            except (RuntimeError, OSError) as e:
+                self._stop()
+                raise RuntimeError(str(e)) from e
+            finally:
+                self.last_used = time.monotonic()
+        if row.get("type") == "error":
+            raise ValueError(row.get("message") or "worker がエラーを返した")
+        return row
+
+    def poke(self) -> str:
+        """GPU を省電力の状態に落とさないための計算(`wake`)を、worker に頼む。
+
+        返すのは、"poked"(頼んで、済んだ)、"busy"(いま別の頼みを処理している、または起こしている最中。GPU は使われている)、
+        "down"(動いていない、または `wake` を知らない)。worker を起こしはしない。
+        終わらせるまでの秒(`last_used`)は延ばさない(起こしておくだけで、worker が居残らないように)。
+        """
+        if not self.lock.acquire(blocking=False):
+            return "busy"
+        try:
+            if self.proc is None or self.proc.poll() is not None or self.state != "ready":
+                return "down"
+            self.seq += 1
+            rid = f"{self.name}-wake-{self.seq}"
+            try:
+                self.proc.stdin.write(json.dumps({"type": "wake", "id": rid}) + "\n")
+                self.proc.stdin.flush()
+                while True:
+                    row = self._next(self.wake_timeout)
+                    if row.get("id") == rid:
+                        break
+            except (RuntimeError, OSError) as e:
+                self.log(f"{self.name} の worker に wake を頼めなかった: {e}")
+                self._stop()
+                return "down"
+            return "poked" if row.get("type") == "awake" else "down"
+        finally:
+            self.lock.release()
+
+    def busy(self) -> bool:
+        """いま頼みを処理している(または起こしている)最中か。"""
+        return self.lock.locked()
+
+    def stop_if_idle(self) -> None:
+        if not self.lock.acquire(blocking=False):
+            return
+        try:
+            if self.proc is not None and self.proc.poll() is None and time.monotonic() - self.last_used > self.idle_seconds:
+                self.log(f"{self.name} の worker を終わらせる({self.idle_seconds:.0f} 秒頼まれなかった)")
+                self._stop()
+        finally:
+            self.lock.release()

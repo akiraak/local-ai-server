@@ -1,0 +1,18 @@
+# local-ai-server の窓口を、ユーザーの systemd で動かす。install.sh が ~/.config/systemd/user/ に写す。ここを直したら入れ直す。
+# 設定はリポジトリの直下の .env(server.py が読む)。
+[Unit]
+Description=local-ai-server (local AI models over HTTP)
+Documentation=file://%h/local-ai-server/README.md
+
+[Service]
+Type=simple
+WorkingDirectory=%h/local-ai-server
+ExecStart=/usr/bin/env python3 -u server.py
+# worker(子のプロセス)も一緒に止める
+KillMode=control-group
+TimeoutStopSec=20
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
