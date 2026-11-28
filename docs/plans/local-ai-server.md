@@ -1,6 +1,6 @@
 # local-ai-server を作る
 
-**進行中(2026-11-28 から)。**
+**進行中(2026-11-28 から)。** 結果は [local-ai-server-results.md](local-ai-server-results.md)。
 
 ## 目的・背景
 
@@ -38,11 +38,11 @@ titan で常駐する 1 つのサーバにまとめ、どのアプリも HTTP �
 
 - Phase 1: 窓口を作り、titan で動かして測る
   - [x] 部品を写し、窓口(`server.py`)、設定、モデルの載せ方、待ち受けの試し直しを書く。GPU の要らない試しが通る(2026-11-28、Sx360)
-  - [ ] titan で `setup.sh` を動かし、試しのポート(3044)で起こす。spark-ai-lab の pm-voice の worker と同じ音と文字で、結果が同じになることを確かめる
-  - [ ] titan で測る: 用意の秒、文字にする秒、読み上げの最初の音までの秒、GPU のメモリ(`keep` で載せたまま、`off` にしたあと)。結果は `docs/plans/local-ai-server-results.md`
+  - [x] titan で `setup.sh` を動かし、試しのポート(3044)で起こす。pm-voice の worker と、読み上げの音(WAV のバイト)も、文字にした結果も、3 つの文とも同じだった(2026-11-28)
+  - [x] titan で測る。`keep` で載せたまま +6,424 MiB、`off` で全部空く。読み上げの最初の音まで 0.44 秒、文字にする 0.14〜0.26 秒([結果](local-ai-server-results.md))
 - Phase 2: titan で常駐させ、LAN から呼べるようにする
-  - [ ] systemd で常駐させる(`systemd/install.sh`)
-  - [ ] LAN から届くようにする。titan の WSL は mirrored なので、WSL の中で LAN のアドレスで待ち受ければよいが、Windows の側(Hyper-V のファイアウォール、Windows Defender のファイアウォール)で、3041 への入りを LAN の中からだけ許す設定が要るかもしれない。titan の Windows を変えるので、変える前に利用者に聞く
+  - [x] systemd で常駐させる(`systemd/install.sh`)。`127.0.0.1` と LAN のアドレスで待ち受けている(2026-11-28)
+  - [ ] LAN から届くようにする。titan の WSL は mirrored で、WSL の中では LAN のアドレスで待ち受けているが、Windows の Hyper-V のファイアウォール(WSL の分)が入ってくるつなぎを断る(既定が Block。2026-11-28 に確かめた)。3041 への入りを LAN の中からだけ許すルールを、利用者が titan の管理者の PowerShell で足す
   - [ ] titan の LAN のアドレスが変わらないようにするか(ルータで固定する。利用者の作業): TBD
   - [ ] Sx360 から LAN を通して呼んで確かめる
   - [ ] `docs/specs/local-ai-server.md` に、運用の手順と障害のメモを書く

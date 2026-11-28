@@ -33,6 +33,7 @@ import os
 import sys
 import threading
 import time
+import socketserver
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -49,6 +50,21 @@ MAINTAIN_INTERVAL = 15.0
 RETRY_MAX = 600.0
 #: 待ち受けられなかったアドレスを、もう一度試す間隔(秒)。起きた直後は、Wi-Fi のアドレスがまだ無いことがある。
 BIND_RETRY = 30.0
+
+
+class HTTPServer(ThreadingHTTPServer):
+    """名前を引かない HTTP のサーバ。
+
+    標準の `HTTPServer.server_bind` は、待ち受けるアドレスの名前を DNS に問い合わせる(`socket.getfqdn`)。
+    LAN のアドレスでは、答えが来ずに 10 秒待たされた(2026-11-28、titan で)。使わない名前なので、引かない。
+    """
+
+    daemon_threads = True
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name, self.server_port = str(host), port
 
 
 def log(text: str) -> None:
@@ -203,7 +219,7 @@ class Listener:
         self.app = app
         self.handler = handler
         self.retry = retry
-        self.servers: dict[str, ThreadingHTTPServer] = {}
+        self.servers: dict[str, HTTPServer] = {}
         self.reported: set[str] = set()  # 待ち受けられないと、もう書いたアドレス(繰り返し書かない)
 
     def try_bind(self) -> None:
@@ -211,14 +227,13 @@ class Listener:
             if host in self.servers:
                 continue
             try:
-                server = ThreadingHTTPServer((host, self.app.config.port), self.handler)
+                server = HTTPServer((host, self.app.config.port), self.handler)
             except OSError as e:
                 if host not in self.reported:
                     log(f"待ち受けられない: {host}:{self.app.config.port}({e})。{self.retry:.0f} 秒ごとに試し直す")
                     self.reported.add(host)
                 self.app.hosts[host] = "waiting"
                 continue
-            server.daemon_threads = True
             self.servers[host] = server
             self.app.hosts[host] = "listening"
             threading.Thread(target=server.serve_forever, daemon=True).start()

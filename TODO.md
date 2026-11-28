@@ -2,13 +2,11 @@
 
 - [~] local-ai-server を作る(利用者、2026-11-28) [plan](docs/plans/local-ai-server.md)
   - 決定(2026-11-28、利用者): 窓口は 1 つ、中で STT と TTS を別のプロセスで動かす。Wi-Fi(LAN)の中から呼ぶ。モデルはずっと載せる(ゲームにも GPU を使うので、あとで変えられるように)。公開のリポジトリで、設定は環境変数で決める
-  - [~] Phase 1: 窓口を作り、titan で動かして測る
-    - [x] 部品を写し、窓口、設定、モデルの載せ方、待ち受けの試し直しを書く(GPU の要らない試し 46 件が通る)
-    - [ ] titan で setup.sh を動かし、試しのポート(3044)で起こして、pm-voice の worker と同じ結果になることを確かめる
-    - [ ] titan で速さと GPU のメモリを測り、`docs/plans/local-ai-server-results.md` に残す
-  - [ ] Phase 2: titan で常駐させ、LAN から呼べるようにする
-    - [ ] systemd で常駐させる
-    - [ ] LAN から届くようにする(titan の Windows のファイアウォールを変えるなら、先に利用者に聞く)
+  - [x] Phase 1: 窓口を作り、titan で動かして測る [結果](docs/plans/local-ai-server-results.md)
+    - pm-voice の worker と、読み上げの音も文字も同じ。`keep` で GPU +6,424 MiB、`off` で全部空く(titan で測った値)
+  - [~] Phase 2: titan で常駐させ、LAN から呼べるようにする
+    - [x] systemd で常駐させる(2026-11-28。`127.0.0.1` と LAN のアドレスで待ち受け)
+    - [ ] LAN から届くようにする: titan の Hyper-V のファイアウォール(WSL の分)に、3041 を LAN の中からだけ許すルールを足す(利用者が管理者の PowerShell で)
     - [ ] titan の LAN のアドレスを固定するか決める(ルータの設定。利用者)
     - [ ] Sx360 から LAN を通して呼んで確かめる
     - [ ] `docs/specs/local-ai-server.md` を書く
