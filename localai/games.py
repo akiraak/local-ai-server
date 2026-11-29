@@ -1,4 +1,4 @@
-"""ゲームを見張り、ゲーム中はモデルを降ろす(2026-11-29。docs/plans/game-auto-off.md)。窓口の側。標準のライブラリだけで動く。
+"""ゲームを見張り、ゲーム中はモデルを降ろす(2026-11-29。docs/plans/archive/game-auto-off.md)。窓口の側。標準のライブラリだけで動く。
 
 WSL の中から、Windows のコマンド(`tasklist.exe`、`reg.exe`)を数秒ごとに呼んで、ゲームが動いているかを見る。
 

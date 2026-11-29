@@ -1,6 +1,6 @@
 # ゲームを起こしたら、自動でモデルを降ろす
 
-**進行中(2026-11-29 から)。** 結果は [game-auto-off-results.md](game-auto-off-results.md)。測った道具は [tools/game_off_check.py](../../tools/game_off_check.py)。
+**済み(2026-11-29)。** 結果は [game-auto-off-results.md](game-auto-off-results.md)。測った道具は [tools/game_off_check.py](../../../tools/game_off_check.py)。運用は [docs/specs/local-ai-server.md](../../specs/local-ai-server.md) の「ゲームを起こしたら、自動で降ろす」。
 
 ## 目的・背景
 

@@ -340,6 +340,17 @@ class GameOff(ServerTest):
         self.assertEqual((body["mode"], body["offReason"]), ("idle", None))
         self.assertEqual(self.call("POST", "/api/transcribe", b"1")[0], 200)
 
+    def test_warmup_while_off_does_not_try_to_start_workers(self):
+        logs: list[str] = []
+        for w in (self.app.stt, self.app.tts):
+            w.log = logs.append
+        self.post_json("/api/mode", {"mode": "off"})
+        for _ in range(3):
+            self.assertEqual(self.call("POST", "/api/warmup", json.dumps({"seconds": 5}).encode())[0], 200)
+        time.sleep(0.3)
+        self.assertEqual([m for m in logs if "起こせなかった" in m], [])
+        self.assertEqual(self.app.stt.status()["state"], "stopped")
+
     def test_manual_off_has_no_reason_and_no_watcher_by_default(self):
         body = self.post_json("/api/mode", {"mode": "off"})[1]
         self.assertEqual((body["offReason"], body["game"]), (None, {"watch": False}))

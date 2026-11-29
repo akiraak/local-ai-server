@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ゲームの見張りで、載せ方が off になり、戻るまでを測る(docs/plans/game-auto-off.md の Step 2)。WSL の中で、窓口と同じマシンで動かす。
+"""ゲームの見張りで、載せ方が off になり、戻るまでを測る(docs/plans/archive/game-auto-off.md の Step 2)。WSL の中で、窓口と同じマシンで動かす。
 
 窓口を、見張りを入れて起こしておく(試しのポートで。ゲームの代わりのプログラムの名前を `LOCAL_AI_GAME_PROCESSES` に挙げる):
 

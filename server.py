@@ -82,6 +82,15 @@ class ModelWorker(worker.Worker):
             raise RuntimeError(f"モデルを降ろしてある(mode が off{why})。POST /api/mode で keep か idle にする")
         super()._ensure()
 
+    def warmup(self) -> None:
+        """`off` のあいだは、先に起こす頼み(`/api/warmup`)が来ても、起こしに行かない。
+
+        行くと、起こせなかったログが頼みのたびに出る(アプリは使いそうなあいだ 1 秒ごとに頼む。2026-11-29、ゲーム中に 1 秒に 2 行出ていた)。
+        """
+        if self.disabled:
+            return
+        super().warmup()
+
     def stop(self) -> None:
         """いまの頼みが済むのを待って、終わらせる。"""
         with self.lock:

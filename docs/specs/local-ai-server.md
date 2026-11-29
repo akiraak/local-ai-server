@@ -50,7 +50,7 @@ curl -s -H "Authorization: Bearer $TOKEN" -d '{"mode": "keep"}' http://127.0.0.1
 
 ### ゲームを起こしたら、自動で降ろす(2026-11-29 から)
 
-titan では、窓口がゲームを見張っている(`.env` の `LOCAL_AI_GAME_WATCH=1`)。Steam のゲームが動いているか、`LOCAL_AI_GAME_PROCESSES` に挙げたプログラムが動いていると、自動で `off` にし、見えなくなってから 30 秒で、もとの載せ方に戻す。見分け方と切り替えの決まりは `localai/games.py` の頭、設定は `localai/config.py` の表、測った数字は [結果](../plans/game-auto-off-results.md)。
+titan では、窓口がゲームを見張っている(`.env` の `LOCAL_AI_GAME_WATCH=1`)。Steam のゲームが動いているか、`LOCAL_AI_GAME_PROCESSES` に挙げたプログラムが動いていると、自動で `off` にし、見えなくなってから 30 秒で、もとの載せ方に戻す。見分け方と切り替えの決まりは `localai/games.py` の頭、設定は `localai/config.py` の表、測った数字は [結果](../plans/archive/game-auto-off-results.md)。
 
 - いまゲーム中とみなしているか: `/api/status` の `game`(`playing`、`autoOff`)と `offReason`。ログには「ゲームが始まった」「ゲームが終わった」が出る。
 - ゲーム中でも声を使いたいとき: 手で `{"mode": "keep"}` にする。そのゲームが終わるまで、もう降ろさない。

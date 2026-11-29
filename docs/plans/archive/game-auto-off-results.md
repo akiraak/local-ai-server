@@ -1,6 +1,6 @@
 # ゲームを起こしたら自動でモデルを降ろす: 結果
 
-プランは [game-auto-off.md](game-auto-off.md)。測った道具は [tools/game_off_check.py](../../tools/game_off_check.py)。
+プランは [game-auto-off.md](game-auto-off.md)。測った道具は [tools/game_off_check.py](../../../tools/game_off_check.py)。
 
 ## ゲームの代わりのプログラムで確かめた(2026-11-29、titan)
 
@@ -23,3 +23,18 @@ titan(RTX 3090 Ti 24,564 MiB、WSL2)で、常駐の窓口とは別に、試し�
 ## titan の Steam に入っているアプリ(2026-11-29)
 
 `steamapps/appmanifest_*.acf` に載っていたのは、Puzzle Together、Forza Horizon 6、Species: Unknown、theHunter: Call of the Wild と、共有の部品(Steamworks Common Redistributables)だけ。どれもゲームなので、除く番号は決めていない。
+
+## 本物のゲーム(theHunter: Call of the Wild)で確かめた(2026-11-29、titan)
+
+常駐の窓口(見張る間隔 5 秒、戻すまでの待ち 30 秒)で、利用者が theHunter を起こして閉じた。
+
+| 時刻 | 起きたこと |
+|---|---|
+| 12:11:16 | 「ゲームが始まった: theHunter: Call of the Wild™(Steam 518790)」。`keep` → `off`、STT と TTS の worker を終わらせた |
+| 12:12:37 | GPU 全体 9,804 / 24,564 MiB、使用率 78%、363 W(ゲーム中)。`steam.exe` と `theHunterCotW_F.exe` が動き、`RunningAppID` は 518790 |
+| 12:14 ごろ | sx360 の pc-audio-log で読み上げを押すと、503 で断られた(文に「ゲーム中: theHunter…」)。アプリの赤い文字がすぐ消えて読めなかったのは、spark-ai-lab の側で直した |
+| 12:26:34 | theHunter が終わった(`theHunterCotW_F.exe` が無くなった) |
+| 12:27:05 | 「ゲームが終わった」。`off` → `keep`(終わってから 31 秒) |
+| 12:27:25 | STT と TTS が使えるようになった(終わってから 51 秒。用意は STT 3.96 秒、TTS 19.9 秒)。GPU 全体 10,780 MiB |
+
+- 見つけたこと: ゲーム中、ログに「stt/tts の worker を起こせなかった」が 1 秒に 2 行ずつ出ていた。アプリが使いそうなあいだ 1 秒ごとに `/api/warmup` を頼み、`off` なのに worker を起こしに行っていた。`off` のあいだは起こしに行かないように直した(`server.py` の `ModelWorker.warmup`)。

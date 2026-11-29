@@ -1,5 +1,19 @@
 # DONE
 
+- [x] 2026-11-29 ゲームを起こしたら、自動で `off` にする(利用者、2026-11-29) [plan](docs/plans/archive/game-auto-off.md)
+  - 派生元: local-ai-server を作る の「あとで」。いまは `POST /api/mode` で手で切り替える
+  - 決定(2026-11-29、利用者): 作る
+  - 見分け方: Steam の `RunningAppID`(と `steam.exe` が動いていること)と、名前を挙げたプロセス。終わってから 30 秒で戻す。手で変えたら手を優先する
+  - [x] Step 1: 見張るもの(`localai/games.py`)と切り替えを書き、GPU の要らない試しを通す
+    - `LOCAL_AI_GAME_*` で設定(既定は見張らない)。断る 503 の文と `/api/status` の `offReason`、`game` に、わけが出る
+  - [x] Step 2: titan で確かめる [結果](docs/plans/archive/game-auto-off-results.md)
+    - [x] ゲームの代わりのプログラム(`PING.EXE`)で試した(2026-11-29)。1.0 秒で `off`、GPU 6,489 MiB 空いた。終わってから戻り、18.7 秒で使えるようになった
+    - [x] ゲームでない Steam のアプリを除くか決める: titan の Steam に入っているのは、ゲーム 4 本と共有の部品だけ。除く番号は要らない
+    - [x] 本物の Steam のゲームで確かめた(2026-11-29、theHunter)。始まって `off`、閉じて 31 秒で `keep`、51 秒で使える。ゲーム中に `/api/warmup` のたびに出ていた「起こせなかった」のログを止めた
+  - [x] Step 3: titan の `.env` に入れ、`docs/specs/local-ai-server.md` に運用を書く
+    - [x] 運用を書いた(2026-11-29)。titan の `.env` に `LOCAL_AI_GAME_WATCH=1` を入れて、起こし直した
+    - [x] Steam の外のゲームを足す: Minecraft 統合版(`Minecraft.Windows.exe`。製品版と Preview の両方がこの名前)を titan の `.env` に足した(2026-11-29、利用者)
+
 - [x] 2026-11-28 `/api/warmup` に、起こしておく秒を渡せるようにする(2026-11-28) [plan](docs/plans/archive/warmup-seconds.md)
   - いまは 15 秒に決まっている。spark-ai-lab の pm-voice と voice-chat は、返事を待つあいだ 30 秒起こしておくので、移すときに要る
   - 関連: spark-ai-lab の「声のアプリの STT と TTS を、local-ai-server に移す」の Step 1、2
