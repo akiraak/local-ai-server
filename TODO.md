@@ -1,15 +1,5 @@
 # TODO
 
-- [~] local-ai-server を作る(利用者、2026-11-28) [plan](docs/plans/local-ai-server.md)
-  - 決定(2026-11-28、利用者): 窓口は 1 つ、中で STT と TTS を別のプロセスで動かす。Wi-Fi(LAN)の中から呼ぶ。モデルはずっと載せる(ゲームにも GPU を使うので、あとで変えられるように)。公開のリポジトリで、設定は環境変数で決める
-  - [x] Phase 1: 窓口を作り、titan で動かして測る [結果](docs/plans/local-ai-server-results.md)
-    - pm-voice の worker と、読み上げの音も文字も同じ。`keep` で GPU +6,424 MiB、`off` で全部空く(titan で測った値)
-  - [~] Phase 2: titan で常駐させ、LAN から呼べるようにする
-    - [x] systemd で常駐させる(2026-11-28。`127.0.0.1` と LAN のアドレスで待ち受け)
-    - [ ] titan の LAN のアドレスを固定するか決める(ルータの設定。利用者)
-      - 2026-11-28: titan の `.env` の待ち受けを、IP からルータの DNS の名前に変えた。アドレスが変わっても、窓口を起こし直せば追う。呼ぶ側も名前で書ける
-    - [ ] Sx360 から LAN を通して呼んで確かめる
-    - [x] `docs/specs/local-ai-server.md` を書く(2026-11-28)
 - [ ] 読み上げを、作りながら細かく返す口を足す(2026-11-28)
   - TTS の worker にはもうある(`stream`。0.6 秒ほどの音ごとに返す)。窓口の `Worker` は 1 つの頼みに 1 つの返りしか扱えないので、複数の行を返す頼みを扱えるようにする
   - spark-ai-lab の pc-audio-log の通訳の読み上げが使う。無くても、最初の音が遅くなるだけで動く
@@ -20,3 +10,9 @@
 - [ ] 流れてくる音を、その場で文字にする口を足す
   - spark-ai-lab の pc-audio-log が SSH で使っている形(`live.py`)。HTTP の 1 回の頼みには合わないので、WebSocket などを考える
   - 着手するときに決める(TBD): 要るか(pc-audio-log を移すか)、形
+- [ ] OpenAI と同じ形の口を足すか決める(`/v1/audio/transcriptions`、`/v1/audio/speech`)
+  - 派生元: local-ai-server を作る の「あとで」
+  - 着手するときに決める(TBD): 要るか
+- [ ] ゲームを起こしたら、自動で `off` にするか決める
+  - 派生元: local-ai-server を作る の「あとで」。いまは `POST /api/mode` で手で切り替える
+  - 着手するときに決める(TBD): 要るか、何で気づくか

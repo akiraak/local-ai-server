@@ -2,7 +2,7 @@
 
 ## プロジェクト概要
 
-家の GPU のマシンで、ローカルの AI モデル(いまは STT と TTS。あとで画像を読むモデルも)を動かし、Wi-Fi(LAN)の中のアプリに HTTP の API で出すサーバ。全体像と API は `README.md`、進め方は `docs/plans/local-ai-server.md`。
+家の GPU のマシンで、ローカルの AI モデル(いまは STT と TTS。あとで画像を読むモデルも)を動かし、Wi-Fi(LAN)の中のアプリに HTTP の API で出すサーバ。全体像と API は `README.md`、運用は `docs/specs/local-ai-server.md`、作ったときの記録は `docs/plans/archive/local-ai-server.md`。
 
 2026-11-28 に spark-ai-lab から分けた(利用者)。spark-ai-lab のアプリ(pm-voice、voice-chat、pc-audio-log)は、ここを呼ぶ形に移していく(移す作業は spark-ai-lab の側の TODO)。
 

@@ -1,6 +1,6 @@
 # local-ai-server を作る
 
-**進行中(2026-11-28 から)。** 結果は [local-ai-server-results.md](local-ai-server-results.md)。
+**完了(2026-11-28)。** 運用は [docs/specs/local-ai-server.md](../../specs/local-ai-server.md)。結果は [local-ai-server-results.md](local-ai-server-results.md)。
 
 ## 目的・背景
 
@@ -42,9 +42,9 @@ titan で常駐する 1 つのサーバにまとめ、どのアプリも HTTP �
   - [x] titan で測る。`keep` で載せたまま +6,424 MiB、`off` で全部空く。読み上げの最初の音まで 0.44 秒、文字にする 0.14〜0.26 秒([結果](local-ai-server-results.md))
 - Phase 2: titan で常駐させ、LAN から呼べるようにする
   - [x] systemd で常駐させる(`systemd/install.sh`)。`127.0.0.1` と LAN のアドレスで待ち受けている(2026-11-28)
-  - [ ] LAN から届くようにする。titan の WSL は mirrored で、WSL の中では LAN のアドレスで待ち受けているが、Windows の Hyper-V のファイアウォール(WSL の分)が入ってくるつなぎを断る(既定が Block。2026-11-28 に確かめた)。3041 への入りを LAN の中からだけ許すルールを、利用者が titan の管理者の PowerShell で足す
-  - [ ] titan の LAN のアドレスが変わらないようにするか(ルータで固定する。利用者の作業): TBD
-  - [ ] Sx360 から LAN を通して呼んで確かめる
+  - [x] LAN から届くようにする(2026-11-28。ルール `local-ai-server-3041-lan` を足した)。titan の WSL は mirrored で、WSL の中では LAN のアドレスで待ち受けているが、Windows の Hyper-V のファイアウォール(WSL の分)が入ってくるつなぎを断る(既定が Block。2026-11-28 に確かめた)。3041 への入りを LAN の中からだけ許すルールを、titan の管理者の PowerShell で足した
+  - [x] titan の LAN のアドレスが変わらないようにするか: このままにする(2026-11-28、利用者)。利用者の認識ではルータで固定してある(titan は DHCP で取っている。予約かはルータを見ないとわからない)。待ち受けも呼ぶ側もルータの DNS の名前で書くので、変わっても起こし直せば追う
+  - [x] Sx360 から LAN を通して呼んで確かめる(2026-11-28。鍵なしは 401、読み上げと文字にするのも動いた)
   - [x] [`docs/specs/local-ai-server.md`](../specs/local-ai-server.md) に、運用の手順と障害のメモを書く(2026-11-28)
 - Phase 3: spark-ai-lab のアプリを、ここを呼ぶ形に移す(spark-ai-lab の TODO で進める)
 - あとで(TBD)

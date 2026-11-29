@@ -4,7 +4,7 @@
 
 いま出しているのは、声を文字にする(STT)と、文字を読み上げる(TTS)。画像を読むモデルも、あとで足すかもしれない。
 
-**開発中。** プランは [docs/plans/local-ai-server.md](docs/plans/local-ai-server.md)。
+titan で常駐させている。運用の手順は [docs/specs/local-ai-server.md](docs/specs/local-ai-server.md)、作ったときの記録は [docs/plans/archive/local-ai-server.md](docs/plans/archive/local-ai-server.md)。
 
 ## モデル
 

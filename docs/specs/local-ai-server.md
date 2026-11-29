@@ -1,6 +1,6 @@
 # local-ai-server の運用
 
-全体像と API は [README.md](../../README.md)。作ったときの記録は [plans/local-ai-server.md](../plans/local-ai-server.md) と [結果](../plans/local-ai-server-results.md)。
+全体像と API は [README.md](../../README.md)。作ったときの記録は [plans/archive/local-ai-server.md](../plans/archive/local-ai-server.md) と [結果](../plans/archive/local-ai-server-results.md)。
 
 ## どこで動いているか
 
@@ -103,7 +103,10 @@ curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://<titan の LAN の名前>:3
 | titan の LAN のアドレスが変わったあと、LAN から届かない | 名前は起きたときに 1 度だけ引くので、窓口は前のアドレスのまま | 起こし直す(`.env` は直さなくてよい) |
 | STT か TTS が 503 | `mode` が `off`、または worker を起こしている途中・起こせなかった | `/api/status` の `mode` と `workers` を見る。起こせないときはログの `[stt]` `[tts]` を見る(GPU のメモリが足りないなど) |
 
+## アドレスについて
+
+titan の LAN のアドレスは、ルータの DHCP で取る(利用者の認識では、ルータで固定してある。2026-11-28)。待ち受けも呼ぶ側もルータの DNS の名前で書くので、アドレスが変わっても窓口を起こし直せば追う。ファイアウォールのルールは LAN の範囲で書くので、範囲が変わらないかぎり直さなくてよい。
+
 ## 決めていないこと
 
-- titan の LAN のアドレスを固定するか(ルータで DHCP の予約にする): TBD(利用者)。待ち受けも、呼ぶ側も LAN の名前で書けば、変わっても起こし直すだけで済む。ただし、ファイアウォールのルールは LAN の範囲で書くので、範囲が変わらないかぎり直さなくてよい。
 - ゲームを起こしたら自動で `off` にするか: TBD(いまは手で切り替える)。

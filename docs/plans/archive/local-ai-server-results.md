@@ -1,6 +1,6 @@
 # local-ai-server の結果
 
-プランは [local-ai-server.md](local-ai-server.md)。
+プランは [local-ai-server.md](local-ai-server.md)。運用は [docs/specs/local-ai-server.md](../../specs/local-ai-server.md)。
 
 ## Phase 1: titan で動かして、pm-voice の worker と比べた(2026-11-28)
 
@@ -47,3 +47,25 @@ titan(RTX 3090 Ti 24,564 MiB、WSL2 mirrored、メモリ 47GiB)で測った値�
 - titan の中からは、LAN のアドレスでも届いた。
 - Sx360(同じ LAN)からは届かなかった。titan の Windows の Hyper-V のファイアウォール(WSL の分)の既定が、入ってくるつなぎを断る(`DefaultInboundAction: Block`)。3041 を許すルールは無い。titan の Wi-Fi のネットワークの種類は「パブリック」。
 - 見つけたこと: 標準の `HTTPServer` は、待ち受けるときにアドレスの名前を DNS に引く。LAN のアドレスでは 10 秒待たされた。引かないようにした(`server.py` の `HTTPServer`)。
+
+### LAN から呼んだ(2026-11-28)
+
+titan の Hyper-V のファイアウォール(WSL の分)に、3041 を LAN の範囲からだけ許すルール(`local-ai-server-3041-lan`)を足したあと、Sx360(同じ LAN、Wi-Fi)から titan の LAN の名前で呼んだ。`mode` は `keep`、worker は両方そろっていた。
+
+| 確かめたこと | 結果 |
+|---|---|
+| `GET /health`(鍵なし) | `{"ok": true}` |
+| `GET /api/status`(鍵なし / まちがった鍵) | 401 / 401 |
+| Tailscale のアドレスで 3041 | つながらない(待ち受けていない) |
+
+| 頼み(Sx360 から、頼んでから返るまで) | 値 |
+|---|---|
+| `/api/speak` 日本語 15 字(音 2.56 秒) | 1.15 秒 |
+| `/api/speak` 日本語 26 字(音 5.60 秒) | 1.85 秒 |
+| `/api/speak` 英語 47 字(音 3.28 秒) | 1.16 秒 |
+| `/api/speak` 同じ頼みの 2 回目(取っておいた音) | 0.07 秒 |
+| `/api/speak-stream` 日本語 37 字(2 つに分かれた) | 最初の音まで 0.75 秒、全部で 2.35 秒 |
+| `/api/transcribe`(上の 3 つの音) | 0.25〜0.33 秒(モデルの秒 0.15〜0.20) |
+
+- 文字にした結果は、3 つとも読み上げた文と合った。ただし「LAN」は「レン」になった(読み上げの読み方か、文字にするときの聞き取り。LAN を通したこととは関係ない)。数字は漢数字から算用数字になった(「十一月二十八日」→「11月28日」)。
+- titan の中から呼んだとき(Phase 1)と比べて、文字にするのが 0.1 秒ほど遅い(音を Wi-Fi で送る分)。取っておいた音は 0.002 → 0.07 秒。

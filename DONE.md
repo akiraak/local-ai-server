@@ -8,3 +8,16 @@
 - [x] 2026-11-28 LAN から届くようにする: titan の Hyper-V のファイアウォール(WSL の分)に、3041 を LAN の中からだけ許すルールを足す
   - 派生元: local-ai-server を作る の Phase 2
   - `local-ai-server-3041-lan`(TCP 3041、RemoteAddresses は LAN の範囲だけ)。利用者に頼まれて、titan の管理者の PowerShell から Claude が足した。届くかは「Sx360 から LAN を通して呼んで確かめる」で見る
+
+- [x] 2026-11-28 Sx360 から LAN を通して呼んで確かめる
+  - 派生元: local-ai-server を作る の Phase 2
+  - 鍵なしの `/health` は届き、鍵なし・まちがった鍵の `/api/status` は 401。`/api/speak`、`/api/speak-stream`、`/api/transcribe` も LAN を通して動いた [結果](docs/plans/archive/local-ai-server-results.md)
+
+- [x] 2026-11-28 local-ai-server を作る(利用者、2026-11-28) [plan](docs/plans/archive/local-ai-server.md)
+  - 決定(2026-11-28、利用者): 窓口は 1 つ、中で STT と TTS を別のプロセスで動かす。Wi-Fi(LAN)の中から呼ぶ。モデルはずっと載せる(ゲームにも GPU を使うので、あとで変えられるように)。公開のリポジトリで、設定は環境変数で決める
+  - [x] Phase 1: 窓口を作り、titan で動かして測る [結果](docs/plans/archive/local-ai-server-results.md)
+    - pm-voice の worker と、読み上げの音も文字も同じ。`keep` で GPU +6,424 MiB、`off` で全部空く(titan で測った値)
+  - [x] Phase 2: titan で常駐させ、LAN から呼べるようにする
+    - systemd で常駐。待ち受けは `127.0.0.1` とルータの DNS の名前。Hyper-V のファイアウォール(WSL の分)に LAN の範囲だけ許すルール。Sx360 から呼んで確かめた。運用は `docs/specs/local-ai-server.md`
+    - アドレスはこのまま(2026-11-28、利用者。ルータで固定してある認識で、名前でも引ける)
+  - Phase 3(spark-ai-lab のアプリを、ここを呼ぶ形に移す)は、spark-ai-lab の TODO で進める
