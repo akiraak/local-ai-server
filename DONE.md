@@ -26,4 +26,4 @@
   - TTS の worker にはもうある(`stream`。0.6 秒ほどの音ごとに返す)。窓口の `Worker` は 1 つの頼みに 1 つの返りしか扱えないので、複数の行を返す頼みを扱えるようにする
   - spark-ai-lab の pc-audio-log の通訳の読み上げが使う。無くても、最初の音が遅くなるだけで動く
   - 関連: spark-ai-lab の「声のアプリの STT と TTS を、local-ai-server に移す」の Step 3
-  - `POST /api/speak-stream` の `"chunks": true`。titan で最初の音までが中央 1.46 → 0.44 秒(Sx360 から LAN を通して 1.45 → 0.64 秒)、途切れない [結果](docs/plans/archive/speak-chunks-results.md)
+  - `POST /api/speak-stream` の `"chunks": true`。titan で最初の音までが中央 1.46 → 0.44 秒(Sx360 から LAN を通して 1.45 → 0.64 秒)、途切れない。つなぎ目は聞いて問題なし(利用者) [結果](docs/plans/archive/speak-chunks-results.md)

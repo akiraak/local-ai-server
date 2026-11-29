@@ -62,6 +62,8 @@ titan で測ったときと同じ形で、別の日本語の 2 文の文(音 4.8
 | 英語 2 文 | [en-chunks.wav](../../../work/speak-chunks/en-chunks.wav) | [en-whole.wav](../../../work/speak-chunks/en-whole.wav) |
 | 日本語 3 文 | [ja-long-chunks.wav](../../../work/speak-chunks/ja-long-chunks.wav) | [ja-long-whole.wav](../../../work/speak-chunks/ja-long-whole.wav) |
 
+- 聞いて確かめた(2026-11-29、利用者: 「聞いたけど問題ない」): 上の表の 3 組を、なし・ありで聞き比べ、つなぎ目に音の切れ目やノイズは無かった。
+
 ## 確かめていないこと
 
-- 聞いて、つなぎ目に音の切れ目やノイズが無いか(`chunks` ありの音を、つないだ WAV にしてある。Sx360 にも、なし・ありを並べて作った(上の「つなぎ目」の表)。Claude は聞けない): TBD(利用者)。数字で見たところは、上の「つなぎ目」。
+- 無い。
