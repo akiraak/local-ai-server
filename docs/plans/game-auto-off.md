@@ -1,6 +1,6 @@
 # ゲームを起こしたら、自動でモデルを降ろす
 
-**進行中(2026-11-29 から)。**
+**進行中(2026-11-29 から)。** 結果は [game-auto-off-results.md](game-auto-off-results.md)。測った道具は [tools/game_off_check.py](../../tools/game_off_check.py)。
 
 ## 目的・背景
 

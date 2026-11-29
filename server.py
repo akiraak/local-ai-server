@@ -143,7 +143,7 @@ class App(voice.Voice):
             self.retry.pop(w.name, None)
             return
         due, failures = self.retry.get(w.name, (0.0, 0))
-        if time.monotonic() < due:
+        if time.monotonic() < due or self.mode != "keep":  # 見回りのあいだに off にされていたら起こさない
             return
         w.warmup()
         if self.mode != "keep":

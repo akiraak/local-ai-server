@@ -15,5 +15,10 @@
   - 見分け方: Steam の `RunningAppID`(と `steam.exe` が動いていること)と、名前を挙げたプロセス。終わってから 30 秒で戻す。手で変えたら手を優先する
   - [x] Step 1: 見張るもの(`localai/games.py`)と切り替えを書き、GPU の要らない試しを通す
     - `LOCAL_AI_GAME_*` で設定(既定は見張らない)。断る 503 の文と `/api/status` の `offReason`、`game` に、わけが出る
-  - [ ] Step 2: titan で確かめる(メモ帳で試し、本物の Steam のゲームで確かめる。ゲームでない Steam のアプリを除くか決める)
-  - [ ] Step 3: titan の `.env` に入れ、`docs/specs/local-ai-server.md` に運用を書く
+  - [~] Step 2: titan で確かめる [結果](docs/plans/game-auto-off-results.md)
+    - [x] ゲームの代わりのプログラム(`PING.EXE`)で試した(2026-11-29)。1.0 秒で `off`、GPU 6,489 MiB 空いた。終わってから戻り、18.7 秒で使えるようになった
+    - [x] ゲームでない Steam のアプリを除くか決める: titan の Steam に入っているのは、ゲーム 4 本と共有の部品だけ。除く番号は要らない
+    - [ ] 本物の Steam のゲームを起こして閉じ、`off` になり、戻ることを確かめる(利用者がゲームを起こす)
+  - [~] Step 3: titan の `.env` に入れ、`docs/specs/local-ai-server.md` に運用を書く
+    - [x] 運用を書いた(2026-11-29)。titan の `.env` に `LOCAL_AI_GAME_WATCH=1` を入れて、起こし直した
+    - [ ] Steam の外のゲームがあれば、`LOCAL_AI_GAME_PROCESSES` に足す(利用者に聞く)

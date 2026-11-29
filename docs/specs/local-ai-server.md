@@ -48,6 +48,18 @@ curl -s -H "Authorization: Bearer $TOKEN" -d '{"mode": "keep"}' http://127.0.0.1
 
 `off` のあいだ、STT と TTS の頼みは 503 で断る。起こし直すと `.env` の `LOCAL_AI_MODE` に戻る。空く GPU のメモリは、titan で測った値が [結果](../plans/archive/local-ai-server-results.md) にある。
 
+### ゲームを起こしたら、自動で降ろす(2026-11-29 から)
+
+titan では、窓口がゲームを見張っている(`.env` の `LOCAL_AI_GAME_WATCH=1`)。Steam のゲームが動いているか、`LOCAL_AI_GAME_PROCESSES` に挙げたプログラムが動いていると、自動で `off` にし、見えなくなってから 30 秒で、もとの載せ方に戻す。見分け方と切り替えの決まりは `localai/games.py` の頭、設定は `localai/config.py` の表、測った数字は [結果](../plans/game-auto-off-results.md)。
+
+- いまゲーム中とみなしているか: `/api/status` の `game`(`playing`、`autoOff`)と `offReason`。ログには「ゲームが始まった」「ゲームが終わった」が出る。
+- ゲーム中でも声を使いたいとき: 手で `{"mode": "keep"}` にする。そのゲームが終わるまで、もう降ろさない。
+- ゲームが終わっても戻らないとき: ゲーム中に手で載せ方を変えていた(手を優先する)。手で `keep` にする。
+- ゲームでない Steam のアプリで降りてしまうとき: その番号(`/api/status` の `game.playing` に出る)を `LOCAL_AI_GAME_IGNORE_STEAM_APPS` に足して、起こし直す。
+- Steam の外のゲーム: プログラムの名前(タスク マネージャーの「詳細」の名前)を `LOCAL_AI_GAME_PROCESSES` に足して、起こし直す。
+- 見張りを止める: `.env` の `LOCAL_AI_GAME_WATCH` を消すか `0` にして、起こし直す。
+- spark-ai-lab の pc-audio-log の文字起こし(`live.py`)は、この窓口の外で動いているので、降ろさない。
+
 ### コードを新しくする
 
 ```bash
@@ -103,6 +115,7 @@ curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://<titan の LAN の名前>:3
 | ログに `待ち受けられない: <LAN の名前>:3041` が続く | 名前が引けない(ルータの DNS に届かない)、または引いたアドレスがこのマシンに無い(起きた直後でネットワークがまだ無い) | 起きた直後なら待つ。`getent hosts <LAN の名前>` で引けるかを見る |
 | titan の LAN のアドレスが変わったあと、LAN から届かない | 名前は起きたときに 1 度だけ引くので、窓口は前のアドレスのまま | 起こし直す(`.env` は直さなくてよい) |
 | STT か TTS が 503 | `mode` が `off`、または worker を起こしている途中・起こせなかった | `/api/status` の `mode` と `workers` を見る。起こせないときはログの `[stt]` `[tts]` を見る(GPU のメモリが足りないなど) |
+| ゲームをしていないのに 503(「ゲーム中: …」) | ゲームの見張りが、ゲームでないもの(Steam のアプリなど)をゲームとみなしている | `/api/status` の `game.playing` を見て、除く(上の「ゲームを起こしたら、自動で降ろす」)。すぐ使うなら手で `keep` にする |
 
 ## アドレスについて
 
