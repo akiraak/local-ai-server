@@ -10,7 +10,7 @@
 
 - `GET  /api/voice`: 声の worker の様子。
 - `POST /api/warmup` `{"seconds"?}`: 声の worker を先に起こし、`seconds` 秒(省くと 15)GPU を起こしておく(待たずに返る)。
-- `POST /api/transcribe?lang=auto|ja|en`: 本文が録った音(WAV、m4a など)。`{"text", "lang", "audioSeconds", "modelSeconds", "segments"}`。
+- `POST /api/transcribe?lang=auto|<言語の 2 文字>`(`ja`、`en` など。省くと `auto`): 本文が録った音(WAV、m4a など)。`{"text", "lang", "audioSeconds", "modelSeconds", "segments"}`。
 - `POST /api/speak` `{"text", "lang"?, "voice"?, "trim_head"?}`: 読み上げた音(`audio/wav`)。
 - `POST /api/speak-stream` `{"text", "lang"?, "voice"?, "timing"?, "chunks"?}`: 文字をまるごと受け取り、読み上げた音を、できた順に 1 行ずつの JSON
   (`application/x-ndjson`)で流す。行の形は `voice.Voice.speak_stream`。長さは先に言わない。`last` が真の行、`end` の行、`error` の行の

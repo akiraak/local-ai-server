@@ -17,7 +17,7 @@
 
 1. Windows が起きると、タスク スケジューラのタスクが WSL を起こす(titan にあるもの。このリポジトリの外)。
 2. WSL の systemd が起き(`/etc/wsl.conf` の `[boot] systemd=true`)、linger が有効なので、ログインしなくてもユーザーの systemd が動く。
-3. `local-ai-server.service` が起き、`mode` が `keep` なら STT と TTS の worker を順に起こす(両方そろうまで約 16 秒)。
+3. `local-ai-server.service` が起き、`mode` が `keep` なら STT と TTS の worker を順に起こす。
 4. LAN の名前がまだ引けない、または LAN のアドレスがまだ無ければ、窓口は 30 秒ごとに待ち受けを試し直す(`127.0.0.1` は先に使える)。
 
 ## よく使う手順
@@ -40,11 +40,11 @@ systemctl --user restart local-ai-server
 ### ゲームなどで GPU を空ける
 
 ```bash
-curl -s -H "Authorization: Bearer $TOKEN" -d '{"mode": "off"}'  http://127.0.0.1:3041/api/mode   # 全部降ろす(約 6.4GB 空く)
-curl -s -H "Authorization: Bearer $TOKEN" -d '{"mode": "keep"}' http://127.0.0.1:3041/api/mode   # 戻す(使えるまで約 13 秒)
+curl -s -H "Authorization: Bearer $TOKEN" -d '{"mode": "off"}'  http://127.0.0.1:3041/api/mode   # 全部降ろす
+curl -s -H "Authorization: Bearer $TOKEN" -d '{"mode": "keep"}' http://127.0.0.1:3041/api/mode   # 戻す(worker がそろうまで少しかかる)
 ```
 
-`off` のあいだ、STT と TTS の頼みは 503 で断る。起こし直すと `.env` の `LOCAL_AI_MODE` に戻る。
+`off` のあいだ、STT と TTS の頼みは 503 で断る。起こし直すと `.env` の `LOCAL_AI_MODE` に戻る。空く GPU のメモリは、titan で測った値が [結果](../plans/archive/local-ai-server-results.md) にある。
 
 ### コードを新しくする
 
@@ -81,7 +81,7 @@ Remove-NetFirewallHyperVRule -Name "local-ai-server-3041-lan"
 
 `{40E0AC32-...}` は WSL の VMCreatorId(Microsoft の文書にある決まった値)。
 
-titan の WSL の分の設定は `AllowHostPolicyMerge: True` で、Windows の普通のファイアウォールの受け入れのルールも、WSL に効く。LAN から SSH(22)で WSL に入れるのは、Windows の側にある 22 を許すルールが効いているから(2026-11-28 に確かめた)。3041 には、どちらのルールも無い。上のルールは WSL の分だけに足すので、Windows の側のほかのプログラムには効かない。
+LAN から SSH(22)で WSL に入れるのは、Windows の普通のファイアウォールにある 22 を許すルールが、WSL にも効いているから(WSL の分の設定が `AllowHostPolicyMerge: True`。2026-11-28)。上のルールは WSL の分だけに足すので、Windows の側のほかのプログラムには効かない。
 
 `ping` は、届くかを見るのに使えない。WSL の分のルールは ICMP の echo を許していないので、titan の LAN のアドレスに `ping` しても返らない(2026-11-28)。届くかは `curl` で見る。
 
@@ -98,7 +98,6 @@ curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://<titan の LAN の名前>:3
 |---|---|---|
 | titan の中からは LAN のアドレスで届くが、ほかのマシンからは時間切れ | Hyper-V のファイアウォール(WSL の分)が断っている | 上の「LAN から呼べるようにする」のルールを足す |
 | SSH で titan に入れるのに、3041 だけ届かない | SSH の名前が Tailscale のアドレスを指していて LAN を通っていない、または Windows の側に 22 を許すルールがあるだけ(上の節) | `echo $SSH_CONNECTION` で、どのアドレスを通ったかを見る。3041 には上のルールを足す |
-| 待ち受けるときに 10 秒待たされた | 標準の `HTTPServer` が、待ち受けるアドレスの名前を DNS に引いていた | 引かないようにした(2026-11-28、`server.py` の `HTTPServer`) |
 | ログに `待ち受けられない: <LAN の名前>:3041` が続く | 名前が引けない(ルータの DNS に届かない)、または引いたアドレスがこのマシンに無い(起きた直後でネットワークがまだ無い) | 起きた直後なら待つ。`getent hosts <LAN の名前>` で引けるかを見る |
 | titan の LAN のアドレスが変わったあと、LAN から届かない | 名前は起きたときに 1 度だけ引くので、窓口は前のアドレスのまま | 起こし直す(`.env` は直さなくてよい) |
 | STT か TTS が 503 | `mode` が `off`、または worker を起こしている途中・起こせなかった | `/api/status` の `mode` と `workers` を見る。起こせないときはログの `[stt]` `[tts]` を見る(GPU のメモリが足りないなど) |
@@ -106,7 +105,3 @@ curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://<titan の LAN の名前>:3
 ## アドレスについて
 
 titan の LAN のアドレスは、ルータの DHCP で取る(利用者の認識では、ルータで固定してある。2026-11-28)。待ち受けも呼ぶ側もルータの DNS の名前で書くので、アドレスが変わっても窓口を起こし直せば追う。ファイアウォールのルールは LAN の範囲で書くので、範囲が変わらないかぎり直さなくてよい。
-
-## 決めていないこと
-
-- ゲームを起こしたら自動で `off` にするか: TBD(いまは手で切り替える)。

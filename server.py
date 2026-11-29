@@ -15,14 +15,9 @@ API(`/health` のほかは `Authorization: Bearer <鍵>` が要る):
   `off` は、worker を終わらせて GPU のメモリを空け、頼みを断る(503)。ほかで GPU を使うとき(ゲームなど)に。
   `keep` は、worker を起こして、ずっと載せておく。`idle` は、頼まれたときに起こし、`LOCAL_AI_IDLE_SECONDS` 秒使われなければ降ろす。
 - `GET  /api/voices`: 読み上げの声の一覧と、既定の声。
-- `GET  /api/voice`: worker の様子(`/api/status` の `workers` と同じ)。
-- `POST /api/warmup` `{"seconds"?}`: worker を先に起こし、`seconds` 秒(省くと 15、120 まで)GPU を省電力に落とさないでおく(待たずに返る)。
-- `POST /api/transcribe?lang=auto|ja|en`: 本文が録った音(WAV、m4a など)。文字を返す。
-- `POST /api/speak` `{"text", "lang"?, "voice"?, "trim_head"?}`: 読み上げた音(`audio/wav`)。
-- `POST /api/speak-stream` `{"text", "lang"?, "voice"?, "timing"?, "chunks"?}`: 文字をまるごと受け取り、文で分けて、できた順に
-  1 行ずつの JSON(`application/x-ndjson`)で流す。`chunks` が真なら、区切りの音を、作りながら細かく(0.6 秒ほどずつ)流す。
+- 声の口(`/api/voice`、`/api/warmup`、`/api/transcribe`、`/api/speak`、`/api/speak-stream`): `localai/voicehttp.py` の頭。
 
-中身は `localai/voicehttp.py` と `localai/voice.py` の説明。
+頼み方と返りの形は、ここと `localai/voicehttp.py` の頭にだけ書く(`README.md` には写さない)。
 """
 
 from __future__ import annotations

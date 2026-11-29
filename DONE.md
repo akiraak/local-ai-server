@@ -27,3 +27,7 @@
   - spark-ai-lab の pc-audio-log の通訳の読み上げが使う。無くても、最初の音が遅くなるだけで動く
   - 関連: spark-ai-lab の「声のアプリの STT と TTS を、local-ai-server に移す」の Step 3
   - `POST /api/speak-stream` の `"chunks": true`。titan で最初の音までが中央 1.46 → 0.44 秒(Sx360 から LAN を通して 1.45 → 0.64 秒)、途切れない。つなぎ目は聞いて問題なし(利用者) [結果](docs/plans/archive/speak-chunks-results.md)
+
+- [x] 2026-11-29 文書を、実装とずれにくい形に見直す(利用者、2026-11-29) [plan](docs/plans/archive/docs-trim.md)
+  - 頼み方・返りの形・設定の一覧は、コードの説明(`server.py`、`localai/voicehttp.py`、`localai/voice.py`、`localai/config.py` の頭)の 1 か所だけにした。`README.md` は口の一覧と道案内。決まりを `CLAUDE.md` に書いた
+  - 見つかったずれ: `README.md` の設定の表が `config.py` の表の一部だけだった。`/api/transcribe` の `lang` は `auto|ja|en` と書いてあったが、2 文字の言語ならどれでも受ける

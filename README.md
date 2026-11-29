@@ -32,13 +32,13 @@ titan で常駐させている。運用の手順は [docs/specs/local-ai-server.
 
 | ディレクトリ | 中身 |
 |---|---|
-| `server.py` | 窓口。API、モデルの載せ方、待ち受け |
-| `localai/` | 部品。窓口の側(`config.py`、`worker.py`、`voice.py`、`voicehttp.py`、`speechparts.py`)と、worker の側(`stt.py`、`asr.py`、`vad.py`、`tts.py`、`textnorm.py`) |
-| `models/stt/`、`models/tts/` | worker の入口(`run.sh`、`worker.py`)と、入れる版(`lock.txt`)。TTS は声の一覧(`voices.json`)も |
+| `server.py` | 窓口 |
+| `localai/` | 部品(窓口の側と worker の側。どちらの側かは、それぞれの頭の説明) |
+| `models/<種類>/` | worker の入口(`run.sh`、`worker.py`)と、入れる版(`lock.txt`) |
 | `systemd/` | 常駐させる設定 |
 | `tests/` | GPU の要らない試し |
-| `tools/` | 動いている窓口を呼んで測る道具(標準のライブラリだけ。相手と鍵は環境変数 `HOST`、`TOKEN`) |
-| `work/` | 作業中のファイル(作った音など)。リポジトリには入れない(`.gitignore`)。`docs/plans/` の文書からリンクする |
+| `tools/` | 動いている窓口を呼んで測る道具 |
+| `work/` | 作業中のファイル(作った音など)。リポジトリには入れない。`docs/plans/` の文書からリンクする |
 
 ## 使い方
 
@@ -52,16 +52,7 @@ python3 -m pytest -q tests/        # 試し(GPU は要らない。numpy が要�
 
 ## 設定
 
-どれも環境変数で決める。リポジトリの直下の `.env` があれば、窓口が起きるときに読む(すでにある環境変数が先)。全部の項目は [`localai/config.py`](localai/config.py) の頭の表。
-
-| 環境変数 | 既定 | 中身 |
-|---|---|---|
-| `LOCAL_AI_HOSTS` | `127.0.0.1` | 待ち受けるアドレス。`,` で区切って並べる。LAN から呼ぶなら、このマシンの LAN のアドレスか、それに引ける名前(ルータの DNS の名前など)を足す。名前は起きたときに 1 度だけ引く。待ち受けられないアドレス(名前が引けないときも)(起きた直後で、まだネットワークが無いなど)は、30 秒ごとに試し直す |
-| `LOCAL_AI_PORT` | `3041` | ポート |
-| `LOCAL_AI_DATA_DIR` | `~/.local/share/local-ai-server` | 鍵(`token`)、Python の環境、手本の声(`voice/`) |
-| `HF_HOME` | `<DATA_DIR>/hf` | モデルの重み |
-| `LOCAL_AI_MODE` | `keep` | モデルの載せ方(下の表) |
-| `LOCAL_AI_TOKEN` | (無し) | 鍵。無ければ `<DATA_DIR>/token`(無ければ作る。パーミッション 600) |
+どれも環境変数で決める。リポジトリの直下の `.env` があれば、窓口が起きるときに読む(すでにある環境変数が先)。項目と既定は [`localai/config.py`](localai/config.py) の頭の表。鍵、Python の環境、重み、手本の声は、`LOCAL_AI_DATA_DIR` の下に置く(リポジトリの外)。
 
 ## モデルの載せ方(`mode`)
 
@@ -79,19 +70,22 @@ curl -s -H "Authorization: Bearer $TOKEN" -d '{"mode": "off"}' http://127.0.0.1:
 
 ## API
 
-`/health` のほかは、どれも `Authorization: Bearer <鍵>` が要る。
+`/health` のほかは、どれも `Authorization: Bearer <鍵>` が要る。頼み方と返りの形は、コードの説明に書いてある(ここには写さない)。
 
-| 口 | 中身 |
+- 窓口全体の口: [`server.py`](server.py) の頭
+- 声の口: [`localai/voicehttp.py`](localai/voicehttp.py) の頭。読み上げを流す行の形は [`localai/voice.py`](localai/voice.py) の `speak_stream`
+
+| 口 | 何をするか |
 |---|---|
-| `GET /health` | `{"ok": true}`。鍵は要らない |
+| `GET /health` | 動いているか(鍵は要らない) |
 | `GET /api/status` | mode、待ち受けているアドレス、worker の様子 |
-| `POST /api/mode` | `{"mode": "keep" \| "idle" \| "off"}` |
-| `GET /api/voices` | 読み上げの声の一覧と、既定の声 |
-| `POST /api/warmup` | `{"seconds"?}`(省くと 15、0 より大きく 120 まで)。worker を先に起こし、`seconds` 秒 GPU を省電力に落とさない(待たずに返る)。もう長く起こしてあれば縮めない。録り始めたときに呼ぶと、最初の頼みが速い |
-| `POST /api/transcribe?lang=auto\|ja\|en` | 本文が録った音(WAV、m4a など。25MB まで)。`{"text", "lang", "audioSeconds", "modelSeconds", "segments"}` |
-| `POST /api/speak` | `{"text", "lang"?, "voice"?, "trim_head"?}`(300 字まで)。`audio/wav`(24 kHz)。同じ頼みの音は 300 秒取っておく |
-| `POST /api/speak-stream` | `{"text", "lang"?, "voice"?, "timing"?, "chunks"?}`。文字をまるごと受け取り、文で分けて、できた順に 1 行ずつの JSON(`application/x-ndjson`)で流す。はじめに `start` の行(区切りの並び)、続けて区切りごとに `audio` の行(`wav` は base64)。`timing` は分け方の数字(`localai/speechparts.py` の `Timing`)。`"chunks": true` なら、区切りの音を作りながら 0.6 秒ほどの音ごとに `audio` の行で流し(行に `chunk`。`last` はいつも偽)、終わりに `end` の行(`chunks`、`audio_seconds`、`first_seconds`)。最初の音が早い |
-| `GET /api/voice` | worker の様子(`/api/status` の `workers`) |
+| `POST /api/mode` | モデルの載せ方を変える |
+| `GET /api/voices` | 読み上げの声の一覧 |
+| `GET /api/voice` | worker の様子 |
+| `POST /api/warmup` | worker を先に起こし、しばらく GPU を省電力に落とさない |
+| `POST /api/transcribe` | 録った音を文字にする |
+| `POST /api/speak` | 文字を読み上げた音(WAV)を返す |
+| `POST /api/speak-stream` | 長い文字を分けて、できた順に音を流す(`chunks` で、区切りの中も作りながら細かく) |
 
 ```bash
 TOKEN=$(cat ~/.local/share/local-ai-server/token)
