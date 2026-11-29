@@ -37,6 +37,8 @@ titan で常駐させている。運用の手順は [docs/specs/local-ai-server.
 | `models/stt/`、`models/tts/` | worker の入口(`run.sh`、`worker.py`)と、入れる版(`lock.txt`)。TTS は声の一覧(`voices.json`)も |
 | `systemd/` | 常駐させる設定 |
 | `tests/` | GPU の要らない試し |
+| `tools/` | 動いている窓口を呼んで測る道具(標準のライブラリだけ。相手と鍵は環境変数 `HOST`、`TOKEN`) |
+| `work/` | 作業中のファイル(作った音など)。リポジトリには入れない(`.gitignore`)。`docs/plans/` の文書からリンクする |
 
 ## 使い方
 
