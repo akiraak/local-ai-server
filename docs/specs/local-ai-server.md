@@ -58,7 +58,16 @@ titan では、窓口がゲームを見張っている(`.env` の `LOCAL_AI_GAME
 - ゲームでない Steam のアプリで降りてしまうとき: その番号(`/api/status` の `game.playing` に出る)を `LOCAL_AI_GAME_IGNORE_STEAM_APPS` に足して、起こし直す。
 - Steam の外のゲーム: プログラムの名前(タスク マネージャーの「詳細」の名前)を `LOCAL_AI_GAME_PROCESSES` に足して、起こし直す。
 - 見張りを止める: `.env` の `LOCAL_AI_GAME_WATCH` を消すか `0` にして、起こし直す。
-- spark-ai-lab の pc-audio-log の文字起こし(`live.py`)は、この窓口の外で動いているので、降ろさない。
+- 流れてくる音の文字起こし(`/api/listen`)は、ゲーム中も止めない(`LOCAL_AI_GAME_KEEP_LIVE`。下の「流れてくる音の文字起こし」)。
+
+### 流れてくる音の文字起こし(2026-11-29 から)
+
+spark-ai-lab の pc-audio-log(sx360 のアプリ)が、SSH で titan の `~/spark-ai-lab/apps/pc-audio-log/worker/run.sh` を起こす。`run.sh` は中継(`live_relay.py`)で、音をこの窓口の `/api/listen`(WebSocket)に流す。窓口は、つなぎ 1 つにつき live の worker(`models/live/`)を 1 つ起こす。決まりは `localai/listen.py` と `server.py` の頭、titan で確かめた結果は [結果](../plans/live-transcribe-results.md)。
+
+- いまつながっているか: `/api/status` の `live`(`connected`、`ready`、`audioSeconds`)。ログには「文字起こしのつなぎ: 始まり」「終わり(音 N 秒)」が出る。
+- ゲームの見張りが `off` にしても、文字起こしは続ける(STT と TTS だけ降ろす)。手で `off` にしたときは、つないでいるものを閉じ、新しいつなぎを断る。アプリは、つながらないあいだの音を捨てるので、手で `off` にしているあいだは、PC の音の記録も止まる。
+- 窓口を起こし直すと、つないでいたものは切れる。アプリは、間を空けて、ひとりでにつなぎ直す。
+- 窓口のコードを新しくするときは、先にこちらを起こし直してから、spark-ai-lab を `git pull` する(spark-ai-lab の中継が、新しい口を前提にすることがあるため)。
 
 ### コードを新しくする
 
@@ -115,6 +124,7 @@ curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://<titan の LAN の名前>:3
 | ログに `待ち受けられない: <LAN の名前>:3041` が続く | 名前が引けない(ルータの DNS に届かない)、または引いたアドレスがこのマシンに無い(起きた直後でネットワークがまだ無い) | 起きた直後なら待つ。`getent hosts <LAN の名前>` で引けるかを見る |
 | titan の LAN のアドレスが変わったあと、LAN から届かない | 名前は起きたときに 1 度だけ引くので、窓口は前のアドレスのまま | 起こし直す(`.env` は直さなくてよい) |
 | STT か TTS が 503 | `mode` が `off`、または worker を起こしている途中・起こせなかった | `/api/status` の `mode` と `workers` を見る。起こせないときはログの `[stt]` `[tts]` を見る(GPU のメモリが足りないなど) |
+| pc-audio-log の文字が出ず、つなぎ直しを繰り返す | 窓口が止まっている、手で `off` にしている、または鍵が違う | `systemctl --user status local-ai-server` と `/api/status` の `mode` を見る。中継のわけは、アプリの画面(標準エラーの最後の行)に出る |
 | ゲームをしていないのに 503(「ゲーム中: …」) | ゲームの見張りが、ゲームでないもの(Steam のアプリなど)をゲームとみなしている | `/api/status` の `game.playing` を見て、除く(上の「ゲームを起こしたら、自動で降ろす」)。すぐ使うなら手で `keep` にする |
 
 ## アドレスについて

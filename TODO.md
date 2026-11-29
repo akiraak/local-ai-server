@@ -12,7 +12,9 @@
   - [x] Step 1: WebSocket の部品、`/api/listen`、`models/live/`、試し
   - [x] Step 2: titan で、今の `live.py` と同じ文字が返ることと、遅れを確かめる [結果](docs/plans/live-transcribe-results.md)
     - 23 本で `segment` が全部同じ(205 個)。遅れの中央値 0.54 → 0.51 秒(増えていない)
-  - [ ] Step 3: 常駐に入れ、運用を書く
+  - [~] Step 3: 常駐に入れ、運用を書く
+    - 常駐の窓口を起こし直した(2026-11-29 14:04)。titan で中継(spark-ai-lab の `run.sh`)から常駐の窓口に音を流し、`segment` と `end` が返った。運用は `docs/specs/local-ai-server.md` の「流れてくる音の文字起こし」
+    - 残り: sx360 のアプリが新しい道でつながり、文字が今までどおり出ること(spark-ai-lab の Step 3。利用者)
 - [ ] OpenAI と同じ形の口を足すか決める(`/v1/audio/transcriptions`、`/v1/audio/speech`)
   - 派生元: local-ai-server を作る の「あとで」
   - 着手するときに決める(TBD): 要るか
