@@ -173,6 +173,25 @@ class Api(ServerTest):
         self.assertEqual(self.call("POST", "/api/speak-stream", json.dumps({"text": text, "timing": {"nope": 1}}).encode())[0], 400)
 
 
+class Warmup(ServerTest):
+    def test_default_and_seconds(self):
+        status, body = self.post_json("/api/warmup", {})
+        self.assertEqual(status, 200)
+        self.assertTrue(10 < body["awakeSeconds"] <= 15)
+        status, body = self.post_json("/api/warmup", {"seconds": 40})
+        self.assertTrue(35 < body["awakeSeconds"] <= 40)
+        status, body = self.post_json("/api/warmup", {"seconds": 5})  # 長く起こしてあれば縮めない
+        self.assertTrue(35 < body["awakeSeconds"] <= 40)
+        self.assertEqual(self.call("POST", "/api/warmup")[0], 200)  # 本文なしも、いままでどおり
+
+    def test_rejects(self):
+        for bad in (0, -1, 121, "30", True, None):
+            body = json.dumps({"seconds": bad}).encode() if bad is not None else b"[30]"
+            self.assertEqual(self.call("POST", "/api/warmup", body)[0], 400, bad)
+        self.assertEqual(self.call("POST", "/api/warmup", b"{nope")[0], 400)
+        self.assertEqual(self.app.voice_status()["awakeSeconds"], 0)
+
+
 class Modes(ServerTest):
     def test_off_stops_and_refuses_then_idle_allows(self):
         self.assertEqual(self.call("POST", "/api/transcribe", b"1")[0], 200)

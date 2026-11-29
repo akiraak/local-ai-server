@@ -9,7 +9,7 @@
 声の口(どれも `Authorization: Bearer <鍵>` が要る):
 
 - `GET  /api/voice`: 声の worker の様子。
-- `POST /api/warmup`: 声の worker を先に起こし、しばらく GPU を起こしておく(待たずに返る)。
+- `POST /api/warmup` `{"seconds"?}`: 声の worker を先に起こし、`seconds` 秒(省くと 15)GPU を起こしておく(待たずに返る)。
 - `POST /api/transcribe?lang=auto|ja|en`: 本文が録った音(WAV、m4a など)。`{"text", "lang", "audioSeconds", "modelSeconds", "segments"}`。
 - `POST /api/speak` `{"text", "lang"?, "voice"?, "trim_head"?}`: 読み上げた音(`audio/wav`)。
 - `POST /api/speak-stream` `{"text", "lang"?, "voice"?, "timing"?}`: 文字をまるごと受け取り、読み上げた音を、できた順に 1 行ずつの JSON
@@ -94,7 +94,14 @@ class VoiceHandler(BaseHTTPRequestHandler):
 
     def voice_post(self, path: str, query: str) -> bool:
         if path == "/api/warmup":
-            self.app.warmup()
+            try:
+                body = json.loads(self.body(10_000) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError("本文は JSON のオブジェクト")
+                self.app.warmup(body.get("seconds"))
+            except ValueError as e:  # 壊れた JSON(JSONDecodeError)も
+                self.reply(400, {"error": str(e)})
+                return True
             self.reply(200, self.app.voice_status())
             return True
         if path in ("/api/transcribe", "/api/speak"):

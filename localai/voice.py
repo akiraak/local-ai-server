@@ -30,6 +30,8 @@ class VoiceSettings:
     wake_interval: float = 1.0
     #: 先に起こす頼み(`warmup`)のあと、起こしておく秒。アプリは、録っているあいだ、これより短い間隔で頼み直す。
     wake_after_warmup: float = 15.0
+    #: `warmup` で頼める、起こしておく秒の上限。起こしているあいだ GPU は約 100 W 使うので、長すぎる頼みは断る。
+    wake_max: float = 120.0
     #: GPU を使ってからこの秒数のあいだは、まだ起きているとみなして、すぐには `wake` を頼まない。
     wake_fresh: float = 1.0
     #: 作った区切りの音を、取っておく秒。
@@ -81,11 +83,18 @@ class Voice:
     def voice_status(self) -> dict:
         return {"stt": self.stt.status(), "tts": self.tts.status(), "awakeSeconds": round(max(0.0, self.awake_until - time.monotonic()), 1)}
 
-    def warmup(self) -> None:
-        """声の worker を先に起こし、しばらく GPU を起こしておく。アプリが、使いそうなときに頼む。"""
+    def warmup(self, seconds: float | None = None) -> None:
+        """声の worker を先に起こし、しばらく GPU を起こしておく。アプリが、使いそうなときに頼む。
+
+        `seconds` は起こしておく秒(0 より大きく `wake_max` まで)。省くと `wake_after_warmup`。外れたら ValueError。
+        """
+        if seconds is None:
+            seconds = self.settings.wake_after_warmup
+        elif isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 0 < seconds <= self.settings.wake_max:
+            raise ValueError(f"seconds は 0 より大きく {self.settings.wake_max:g} までの数: {seconds!r}")
         for w in (self.stt, self.tts):
             threading.Thread(target=w.warmup, daemon=True).start()
-        self.wake(self.settings.wake_after_warmup, "先に起こす頼み")
+        self.wake(float(seconds), "先に起こす頼み")
 
     def start_tts(self) -> None:
         """読み上げの worker が止まっていれば、起こし始める(待たない)。起こすのに 15 秒ほどかかるので、要ると分かったら早く。"""
