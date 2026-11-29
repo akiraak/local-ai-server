@@ -12,9 +12,10 @@
 - `POST /api/warmup` `{"seconds"?}`: 声の worker を先に起こし、`seconds` 秒(省くと 15)GPU を起こしておく(待たずに返る)。
 - `POST /api/transcribe?lang=auto|ja|en`: 本文が録った音(WAV、m4a など)。`{"text", "lang", "audioSeconds", "modelSeconds", "segments"}`。
 - `POST /api/speak` `{"text", "lang"?, "voice"?, "trim_head"?}`: 読み上げた音(`audio/wav`)。
-- `POST /api/speak-stream` `{"text", "lang"?, "voice"?, "timing"?}`: 文字をまるごと受け取り、読み上げた音を、できた順に 1 行ずつの JSON
-  (`application/x-ndjson`)で流す。行の形は `voice.Voice.speak_stream`。長さは先に言わない。`last` が真の行か `error` の行のあと、
-  サーバがつなぎを閉じる。アプリがつなぎを切れば、サーバは次の区切りを作らない。
+- `POST /api/speak-stream` `{"text", "lang"?, "voice"?, "timing"?, "chunks"?}`: 文字をまるごと受け取り、読み上げた音を、できた順に 1 行ずつの JSON
+  (`application/x-ndjson`)で流す。行の形は `voice.Voice.speak_stream`。長さは先に言わない。`last` が真の行、`end` の行、`error` の行の
+  どれかのあと、サーバがつなぎを閉じる。アプリがつなぎを切れば、サーバは次の区切りを作らない。
+  `chunks` が真なら、区切りの音を、作りながら 0.6 秒ほどの音ごとに返す(`last` はいつも偽で、終わりに `end`)。最初の音が早い。
   `timing` は分け方の数字(`speechparts.Timing` の名前と値。省いた名前は既定)。呼ぶアプリが、自分の分け方を使うときに渡す。
 """
 
@@ -154,7 +155,10 @@ class VoiceHandler(BaseHTTPRequestHandler):
             body = json.loads(self.body(100_000) or b"{}")
             lang, voice = body.get("lang"), body.get("voice")
             timing = speechparts.timing_from(body.get("timing"))
-            rows = app.speak_stream(str(body.get("text") or ""), lang if isinstance(lang, str) else None, voice if isinstance(voice, str) else None, timing)
+            chunks = body.get("chunks", False)
+            if not isinstance(chunks, bool):
+                raise ValueError(f"chunks は true か false: {chunks!r}")
+            rows = app.speak_stream(str(body.get("text") or ""), lang if isinstance(lang, str) else None, voice if isinstance(voice, str) else None, timing, chunks=chunks)
             first = next(rows)  # 分けるところまで。文字が空なら、ここで ValueError
         except ValueError as e:
             self.reply(400, {"error": str(e)})
@@ -171,7 +175,7 @@ class VoiceHandler(BaseHTTPRequestHandler):
             while row is not None:
                 self.wfile.write(json.dumps(row, ensure_ascii=False).encode() + b"\n")
                 self.wfile.flush()
-                more = row["type"] == "start" or (row["type"] == "audio" and not row["last"])
+                more = row["type"] == "start" or (row["type"] == "audio" and not row["last"])  # chunks のときは end まで
                 if more and self.client_gone():
                     app.log(f"順に読み上げる: 相手がつなぎを切った({row.get('part', 0)}/{row['parts']} つ目のあと)。残りは作らない")
                     break

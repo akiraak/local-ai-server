@@ -19,8 +19,8 @@ API(`/health` のほかは `Authorization: Bearer <鍵>` が要る):
 - `POST /api/warmup` `{"seconds"?}`: worker を先に起こし、`seconds` 秒(省くと 15、120 まで)GPU を省電力に落とさないでおく(待たずに返る)。
 - `POST /api/transcribe?lang=auto|ja|en`: 本文が録った音(WAV、m4a など)。文字を返す。
 - `POST /api/speak` `{"text", "lang"?, "voice"?, "trim_head"?}`: 読み上げた音(`audio/wav`)。
-- `POST /api/speak-stream` `{"text", "lang"?, "voice"?, "timing"?}`: 文字をまるごと受け取り、文で分けて、できた順に
-  1 行ずつの JSON(`application/x-ndjson`)で流す。
+- `POST /api/speak-stream` `{"text", "lang"?, "voice"?, "timing"?, "chunks"?}`: 文字をまるごと受け取り、文で分けて、できた順に
+  1 行ずつの JSON(`application/x-ndjson`)で流す。`chunks` が真なら、区切りの音を、作りながら細かく(0.6 秒ほどずつ)流す。
 
 中身は `localai/voicehttp.py` と `localai/voice.py` の説明。
 """

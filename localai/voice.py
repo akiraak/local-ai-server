@@ -202,19 +202,23 @@ class Voice:
                  + (f"(頭の無音を {row.get('trimmed_seconds')} 秒切った)" if row.get("trimmed_seconds") else ""))
         return row
 
-    def speak_stream(self, text: str, lang: str | None, voice: str | None, timing: speechparts.Timing | None = None):
+    def speak_stream(self, text: str, lang: str | None, voice: str | None, timing: speechparts.Timing | None = None, chunks: bool = False):
         """文字をまるごと受け取り、分けて、できた順に返す(`POST /api/speak-stream` の中身。1 つずつ取り出す)。
 
         はじめに `start`(区切りの並び)、続けて区切りごとに `audio`、作れなかったら `error` を出して終わる。
         次の区切りは、取り出されるときに作り始める。使う側が途中で取り出すのをやめれば(アプリがつなぎを切った)、そこから先は作らない。
         分かれ方は `speech_parts` と同じ(同じ文字なら、返事が終わったときに先に作っておいた 1 つ目が使われる)。
         頭の無音を切るのは、1 つ目の区切りだけ。`timing` は分け方の数字(省くと既定。`speech_parts`)。
+        `chunks` が真なら、区切りの音を、作りながら細かく返す(`_speak_chunks`)。
         """
         parts = self.speech_parts(text, lang if lang else None, timing)
         if not parts:
             raise ValueError("読み上げる文字が無い")
         began = time.monotonic()
         yield {"type": "start", "parts": len(parts), "speech": parts}
+        if chunks:
+            yield from self._speak_chunks(parts, voice, began)
+            return
         for n, part in enumerate(parts, 1):
             payload = {"text": part["text"], "lang": part["lang"]}
             if voice:
@@ -235,6 +239,44 @@ class Voice:
                 "voice": row.get("voice"), "capped": bool(row.get("capped")), "prepared": bool(row.get("prepared")), "wav": row["wav"],
             }
         self.log(f"順に読み上げる: {len(parts)} つを {time.monotonic() - began:.2f} 秒で返した")
+
+    def _speak_chunks(self, parts: list[dict], voice: str | None, began: float):
+        """区切りごとに、worker に作りながら返す頼み(`stream`)をして、細かい音(0.6 秒ほど)を、できた順に `audio` で返す。
+
+        `audio` の行の `last` はいつも偽で、全部返したら `end`(worker の `stream` と同じ形)。作れなかったら `error` で終わる。
+        取っておいた音(`make_audio`)は使わない(細かい音で返すので)。
+        """
+        chunk, seconds, first = 0, 0.0, None
+        for n, part in enumerate(parts, 1):
+            payload = {"text": part["text"], "lang": part["lang"], "stream": True}
+            if voice:
+                payload["voice"] = voice
+            if n == 1:
+                payload["trim_head"] = True
+            rows = self.tts.request_stream(payload, timeout=400)
+            try:
+                for row in rows:
+                    if row.get("type") != "audio":
+                        continue
+                    chunk += 1
+                    seconds += row.get("audio_seconds") or 0.0
+                    if first is None:
+                        first = time.monotonic() - began
+                        self.log(f"細かく読み上げる: {len(parts)} つに分けた。最初の音まで {first:.2f} 秒")
+                    yield {
+                        "type": "audio", "part": n, "parts": len(parts), "chunk": chunk, "last": False, "text": part["text"], "lang": part["lang"],
+                        "audio_seconds": row.get("audio_seconds"), "voice": row.get("voice"), "wav": row["wav"],
+                    }
+            except (ValueError, RuntimeError, OSError) as e:
+                self.log(f"細かく読み上げる: {n}/{len(parts)} つ目を作れなかった: {e}")
+                yield {"type": "error", "part": n, "parts": len(parts), "message": str(e)}
+                return
+            finally:
+                rows.close()  # 途中でやめられたら、worker の残りの行を読み捨てる
+        total = time.monotonic() - began
+        self.log(f"細かく読み上げる: {len(parts)} つ、音 {seconds:.1f} 秒を、{chunk} 個に分けて {total:.2f} 秒で返した")
+        yield {"type": "end", "parts": len(parts), "chunks": chunk, "audio_seconds": round(seconds, 3),
+               "synth_seconds": round(total, 3), "first_seconds": round(first or 0.0, 3)}
 
     @staticmethod
     def audio_key(payload: dict) -> tuple:

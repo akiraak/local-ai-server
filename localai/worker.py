@@ -163,6 +163,52 @@ class Worker:
             raise ValueError(row.get("message") or "worker がエラーを返した")
         return row
 
+    def request_stream(self, payload: dict, timeout: float):
+        """複数の行が返る頼み(読み上げの `stream`)。同じ番号の行を、`end` か `error` が来るまで 1 行ずつ渡す(`end` は渡さない)。
+
+        `timeout` は、行と行のあいだを待つ長さ(秒)。渡し終えるまで `lock` を持つ。途中でやめられたら(`close`)、残りの行を
+        `end` まで読み捨ててから放す。worker には止める頼みが無く、残りを作り続けるので、放すと、`wake` の返事が来ずに、
+        worker を落としてしまう。`error` の行が来たら ValueError(それまでの行は、もう渡してある)。
+        """
+        with self.lock:
+            self._ensure()
+            self.seq += 1
+            rid = f"{self.name}-{self.seq}"
+            done = False
+            try:
+                self.proc.stdin.write(json.dumps(dict(payload, id=rid), ensure_ascii=False) + "\n")
+                self.proc.stdin.flush()
+                while True:
+                    row = self._next(timeout)
+                    if row.get("id") != rid:
+                        continue
+                    if row.get("type") in ("end", "error"):
+                        done = True
+                        break
+                    self.last_used = time.monotonic()
+                    yield row
+            except (RuntimeError, OSError) as e:
+                done = True
+                self._stop()
+                raise RuntimeError(str(e)) from e
+            finally:
+                if not done:  # 途中でやめられた
+                    self._drain(rid, timeout)
+                self.last_used = time.monotonic()
+        if row.get("type") == "error":
+            raise ValueError(row.get("message") or "worker がエラーを返した")
+
+    def _drain(self, rid: str, timeout: float) -> None:
+        """途中でやめた頼み(`request_stream`)の残りの行を、`end` か `error` まで読み捨てる。読めなければ worker を終わらせる。"""
+        try:
+            while True:
+                row = self._next(timeout)
+                if row.get("id") == rid and row.get("type") in ("end", "error"):
+                    return
+        except RuntimeError as e:
+            self.log(f"{self.name} の worker の、やめた頼みの残りを読めなかった: {e}")
+            self._stop()
+
     def poke(self) -> str:
         """GPU を省電力の状態に落とさないための計算(`wake`)を、worker に頼む。
 

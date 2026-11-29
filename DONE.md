@@ -21,3 +21,9 @@
     - systemd で常駐。待ち受けは `127.0.0.1` とルータの DNS の名前。Hyper-V のファイアウォール(WSL の分)に LAN の範囲だけ許すルール。Sx360 から呼んで確かめた。運用は `docs/specs/local-ai-server.md`
     - アドレスはこのまま(2026-11-28、利用者。ルータで固定してある認識で、名前でも引ける)
   - Phase 3(spark-ai-lab のアプリを、ここを呼ぶ形に移す)は、spark-ai-lab の TODO で進める
+
+- [x] 2026-11-29 読み上げを、作りながら細かく返す口を足す(2026-11-28) [plan](docs/plans/archive/speak-chunks.md)
+  - TTS の worker にはもうある(`stream`。0.6 秒ほどの音ごとに返す)。窓口の `Worker` は 1 つの頼みに 1 つの返りしか扱えないので、複数の行を返す頼みを扱えるようにする
+  - spark-ai-lab の pc-audio-log の通訳の読み上げが使う。無くても、最初の音が遅くなるだけで動く
+  - 関連: spark-ai-lab の「声のアプリの STT と TTS を、local-ai-server に移す」の Step 3
+  - `POST /api/speak-stream` の `"chunks": true`。titan で最初の音までが中央 1.46 → 0.44 秒、途切れない [結果](docs/plans/archive/speak-chunks-results.md)

@@ -28,12 +28,23 @@ from localai import config as configmod  # noqa: E402
 from localai import speechparts  # noqa: E402
 
 FAKE_WORKER = textwrap.dedent('''
-    import base64, json, sys
+    import base64, json, sys, time
     print(json.dumps({"type": "ready", "model": "fake"}), flush=True)
     for line in sys.stdin:
         req = json.loads(line)
         if req.get("type") == "wake":
             print(json.dumps({"type": "awake", "id": req["id"]}), flush=True)
+        elif req.get("stream"):
+            # 細かく返す頼み: 音を 3 つ(「遅」があれば 0.3 秒ずつかけて)、終わりに end。「壊」があれば、1 つ返して error
+            for k in range(1, 4):
+                time.sleep(0.3 if "遅" in req["text"] else 0.01)
+                wav = base64.b64encode(f"音:{req['text']}:{k}{':trim' if req.get('trim_head') else ''}".encode()).decode()
+                print(json.dumps({"type": "audio", "id": req["id"], "chunk": k, "last": False, "wav": wav, "audio_seconds": 0.64, "voice": "fake"}), flush=True)
+                if "壊" in req["text"]:
+                    print(json.dumps({"type": "error", "id": req["id"], "message": "壊れた"}), flush=True)
+                    break
+            else:
+                print(json.dumps({"type": "end", "id": req["id"], "chunks": 3}), flush=True)
         elif "audio" in req:
             n = len(base64.b64decode(req["audio"]))
             print(json.dumps({"type": "text", "id": req["id"], "text": f"{n} バイト", "lang": "ja", "audio_seconds": 1.0, "model_seconds": 0.1, "segments": 1}), flush=True)
@@ -171,6 +182,72 @@ class Api(ServerTest):
         self.assertEqual(rows[0]["speech"], self.app.speech_parts(text, None, speechparts.Timing(max_chars=9)))
         self.assertEqual(rows[0]["parts"], len(rows) - 1)
         self.assertEqual(self.call("POST", "/api/speak-stream", json.dumps({"text": text, "timing": {"nope": 1}}).encode())[0], 400)
+
+
+
+class SpeakChunks(ServerTest):
+    TEXT = "一つ目の文です。二つ目の文です。三つ目の文です。"
+
+    def stream(self, body: dict) -> tuple[int, list[dict]]:
+        status, data = self.call("POST", "/api/speak-stream", json.dumps(body).encode())
+        return status, [json.loads(line) for line in data.decode().splitlines()]
+
+    def test_chunks_rows(self):
+        status, rows = self.stream({"text": self.TEXT, "timing": {"max_chars": 9}, "chunks": True})
+        parts = self.app.speech_parts(self.TEXT, None, speechparts.Timing(max_chars=9))
+        self.assertEqual(status, 200)
+        self.assertGreater(len(parts), 1)
+        self.assertEqual((rows[0]["type"], rows[0]["speech"]), ("start", parts))
+        audio = rows[1:-1]
+        self.assertEqual([(r["type"], r["part"], r["chunk"], r["last"]) for r in audio],
+                         [("audio", n, (n - 1) * 3 + k, False) for n in range(1, len(parts) + 1) for k in range(1, 4)])
+        self.assertEqual(base64.b64decode(audio[0]["wav"]).decode(), f"音:{parts[0]['text']}:1:trim")  # 頭の無音を切るのは 1 つ目の区切りだけ
+        self.assertEqual(base64.b64decode(audio[3]["wav"]).decode(), f"音:{parts[1]['text']}:1")
+        self.assertEqual((rows[-1]["type"], rows[-1]["chunks"], rows[-1]["audio_seconds"]), ("end", len(audio), round(0.64 * len(audio), 3)))
+
+    def test_without_chunks_is_unchanged(self):
+        status, rows = self.stream({"text": self.TEXT, "timing": {"max_chars": 9}})
+        self.assertEqual(status, 200)
+        self.assertTrue(rows[-1]["last"])
+        self.assertNotIn("chunk", rows[1])
+
+    def test_error_ends_stream_and_worker_goes_on(self):
+        status, rows = self.stream({"text": "壊れる文です。", "chunks": True})
+        self.assertEqual([r["type"] for r in rows], ["start", "audio", "error"])
+        self.assertEqual(rows[-1]["message"], "壊れた")
+        self.assertEqual(self.stream({"text": "次の文です。", "chunks": True})[1][-1]["type"], "end")
+
+    def test_disconnect_drains_and_keeps_worker(self):
+        self.assertEqual(self.stream({"text": "先の文です。", "chunks": True})[1][-1]["type"], "end")
+        pid, seq = self.app.tts.status()["pid"], self.app.tts.seq
+        body = json.dumps({"text": "遅い文です。遅い文です。", "timing": {"max_chars": 7}, "chunks": True}).encode()
+        sock = socket.create_connection(("127.0.0.1", self.config.port), timeout=10)
+        sock.sendall(b"POST /api/speak-stream HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer kagi\r\n"
+                     + f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+        f = sock.makefile("rb")
+        while f.readline() not in (b"\r\n", b""):  # 頭を読み飛ばす
+            pass
+        self.assertEqual(json.loads(f.readline())["type"], "start")
+        self.assertEqual(json.loads(f.readline())["chunk"], 1)
+        logs: list[str] = []
+        self.app.log = logs.append
+        f.close()
+        sock.shutdown(socket.SHUT_RDWR)
+        sock.close()
+        self.assertTrue(wait_for(lambda: any("相手がつなぎを切った" in t for t in logs)))
+        self.assertTrue(self.app.tts.busy())  # 残りの行を読み捨てているあいだは、lock を持つ(wake を頼ませない)
+        self.assertEqual(self.app.poke(), "busy")
+        self.assertTrue(wait_for(lambda: not self.app.tts.busy()))
+        self.assertEqual(self.app.tts.seq, seq + 1)  # 頼んだのは 1 つ目の区切りだけ(次の区切りは作らない)
+        # 切ったあとの頼みは、worker が残りを返し終えるのを待って、動く(worker は落とさない。次の区切りは作らない)
+        status, rows = self.stream({"text": "次の文です。", "chunks": True})
+        self.assertEqual((status, rows[-1]["type"]), (200, "end"))
+        self.assertEqual(base64.b64decode(rows[1]["wav"]).decode(), "音:次の文です。:1:trim")
+        self.assertEqual(self.app.tts.status()["pid"], pid)
+        self.assertEqual(self.app.poke(), "poked")
+
+    def test_bad_chunks(self):
+        self.assertEqual(self.stream({"text": self.TEXT, "chunks": "yes"})[0], 400)
 
 
 class Warmup(ServerTest):

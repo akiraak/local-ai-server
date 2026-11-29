@@ -88,7 +88,7 @@ curl -s -H "Authorization: Bearer $TOKEN" -d '{"mode": "off"}' http://127.0.0.1:
 | `POST /api/warmup` | `{"seconds"?}`(省くと 15、0 より大きく 120 まで)。worker を先に起こし、`seconds` 秒 GPU を省電力に落とさない(待たずに返る)。もう長く起こしてあれば縮めない。録り始めたときに呼ぶと、最初の頼みが速い |
 | `POST /api/transcribe?lang=auto\|ja\|en` | 本文が録った音(WAV、m4a など。25MB まで)。`{"text", "lang", "audioSeconds", "modelSeconds", "segments"}` |
 | `POST /api/speak` | `{"text", "lang"?, "voice"?, "trim_head"?}`(300 字まで)。`audio/wav`(24 kHz)。同じ頼みの音は 300 秒取っておく |
-| `POST /api/speak-stream` | `{"text", "lang"?, "voice"?, "timing"?}`。文字をまるごと受け取り、文で分けて、できた順に 1 行ずつの JSON(`application/x-ndjson`)で流す。はじめに `start` の行(区切りの並び)、続けて区切りごとに `audio` の行(`wav` は base64)。`timing` は分け方の数字(`localai/speechparts.py` の `Timing`) |
+| `POST /api/speak-stream` | `{"text", "lang"?, "voice"?, "timing"?, "chunks"?}`。文字をまるごと受け取り、文で分けて、できた順に 1 行ずつの JSON(`application/x-ndjson`)で流す。はじめに `start` の行(区切りの並び)、続けて区切りごとに `audio` の行(`wav` は base64)。`timing` は分け方の数字(`localai/speechparts.py` の `Timing`)。`"chunks": true` なら、区切りの音を作りながら 0.6 秒ほどの音ごとに `audio` の行で流し(行に `chunk`。`last` はいつも偽)、終わりに `end` の行(`chunks`、`audio_seconds`、`first_seconds`)。最初の音が早い |
 | `GET /api/voice` | worker の様子(`/api/status` の `workers`) |
 
 ```bash
