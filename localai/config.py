@@ -16,6 +16,13 @@
 | `LOCAL_AI_VOICES` | `models/tts/voices.json` | 声の一覧 |
 | `LOCAL_AI_VOICE` | `girl-ja-s2` | 既定の声(声の一覧の名前) |
 | `LOCAL_AI_VOICE_DIR` | `<DATA_DIR>/voice` | 手本の声の音の置き場所 |
+| `LOCAL_AI_GAME_WATCH` | `0` | `1` で、ゲームを見張り、ゲーム中はモデルを降ろす(`localai/games.py`。WSL の中から Windows のコマンドを呼ぶ) |
+| `LOCAL_AI_GAME_STEAM` | `1` | 見張るとき、Steam のゲーム(`RunningAppID`)を見るか |
+| `LOCAL_AI_GAME_PROCESSES` | (無し) | ゲームとみなすプログラムの名前。`,` で区切る(例: `Minecraft.Windows.exe`)。Steam の外のゲームのため |
+| `LOCAL_AI_GAME_IGNORE_STEAM_APPS` | (無し) | ゲームとみなさない Steam の番号。`,` で区切る(ゲームでない Steam のアプリ) |
+| `LOCAL_AI_GAME_POLL` | `5` | 見張る間隔(秒) |
+| `LOCAL_AI_GAME_GRACE` | `30` | ゲームが見えなくなってから、載せ方を戻すまでの秒 |
+| `LOCAL_AI_WINDOWS_SYSTEM32` | `/mnt/c/Windows/System32` | Windows のコマンド(`tasklist.exe`、`reg.exe`)の場所 |
 """
 
 from __future__ import annotations
@@ -60,6 +67,12 @@ class Config:
     stt_model: str = "whisper-large-v3-turbo"
     voices: Path = REPO / "models" / "tts" / "voices.json"
     voice: str = "girl-ja-s2"
+    game_watch: bool = False
+    game_steam: bool = True
+    game_processes: list[str] = field(default_factory=list)
+    game_ignore_steam_apps: set[int] = field(default_factory=set)
+    game_poll: float = 5.0
+    game_grace: float = 30.0
 
     @classmethod
     def from_env(cls, env=None) -> "Config":
@@ -78,4 +91,25 @@ class Config:
             stt_model=env.get("LOCAL_AI_STT_MODEL") or "whisper-large-v3-turbo",
             voices=Path(env.get("LOCAL_AI_VOICES") or REPO / "models" / "tts" / "voices.json").expanduser(),
             voice=env.get("LOCAL_AI_VOICE") or "girl-ja-s2",
+            game_watch=flag(env.get("LOCAL_AI_GAME_WATCH"), False),
+            game_steam=flag(env.get("LOCAL_AI_GAME_STEAM"), True),
+            game_processes=split(env.get("LOCAL_AI_GAME_PROCESSES")),
+            game_ignore_steam_apps={int(x) for x in split(env.get("LOCAL_AI_GAME_IGNORE_STEAM_APPS"))},
+            game_poll=max(1.0, float(env.get("LOCAL_AI_GAME_POLL") or 5)),
+            game_grace=max(0.0, float(env.get("LOCAL_AI_GAME_GRACE") or 30)),
         )
+
+
+def split(value: str | None) -> list[str]:
+    return [x.strip() for x in (value or "").split(",") if x.strip()]
+
+
+def flag(value: str | None, default: bool) -> bool:
+    if value is None or not value.strip():
+        return default
+    v = value.strip().lower()
+    if v in ("1", "true", "yes", "on"):
+        return True
+    if v in ("0", "false", "no", "off"):
+        return False
+    raise ValueError(f"真か偽で書く(1 / 0): {value}")

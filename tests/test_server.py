@@ -317,6 +317,37 @@ class Modes(ServerTest):
         self.assertEqual(self.app.retry["stt"][1], 1)
 
 
+class GameOff(ServerTest):
+    def test_watcher_turns_off_with_a_reason_and_restores(self):
+        from localai import games
+        playing = {"game": None}
+        clock = [0.0]
+        self.app.game = games.GameWatcher(self.app, lambda: playing["game"], grace=30, clock=lambda: clock[0], log=lambda text: None)
+        self.assertEqual(self.call("POST", "/api/transcribe", b"1")[0], 200)
+        self.assertEqual(json.loads(self.call("GET", "/api/status")[1])["game"]["playing"], None)
+        playing["game"] = "Some Game(Steam 42)"
+        self.app.game.check()
+        body = json.loads(self.call("GET", "/api/status")[1])
+        self.assertEqual((body["mode"], body["offReason"], body["game"]["playing"], body["game"]["autoOff"]), ("off", "ゲーム中: Some Game(Steam 42)", "Some Game(Steam 42)", True))
+        self.assertEqual(body["workers"]["stt"]["state"], "stopped")
+        status, data = self.call("POST", "/api/transcribe", b"1")
+        self.assertEqual(status, 503)
+        self.assertIn("ゲーム中: Some Game(Steam 42)", json.loads(data)["error"])
+        playing["game"] = None
+        clock[0] += 31
+        self.app.game.check()
+        body = json.loads(self.call("GET", "/api/status")[1])
+        self.assertEqual((body["mode"], body["offReason"]), ("idle", None))
+        self.assertEqual(self.call("POST", "/api/transcribe", b"1")[0], 200)
+
+    def test_manual_off_has_no_reason_and_no_watcher_by_default(self):
+        body = self.post_json("/api/mode", {"mode": "off"})[1]
+        self.assertEqual((body["offReason"], body["game"]), (None, {"watch": False}))
+        status, data = self.call("POST", "/api/transcribe", b"1")
+        self.assertEqual(status, 503)
+        self.assertIn("mode が off)", json.loads(data)["error"])
+
+
 class Listening(unittest.TestCase):
     def test_unbindable_host_is_retried_and_others_still_listen(self):
         with tempfile.TemporaryDirectory() as tmp:

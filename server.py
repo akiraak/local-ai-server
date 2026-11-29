@@ -10,10 +10,13 @@ worker とは 1 行ずつの JSON でやり取りする(`localai/worker.py`)。�
 API(`/health` のほかは `Authorization: Bearer <鍵>` が要る):
 
 - `GET  /health`: 動いているか。`{"ok": true}`。鍵は要らない(中身は返さない)。
-- `GET  /api/status`: モデルの載せ方(`mode`)、待ち受けているアドレス、worker の様子。
+- `GET  /api/status`: モデルの載せ方(`mode`)、`off` のわけ(`offReason`。手で降ろしたときは null)、待ち受けているアドレス、
+  worker の様子、ゲームの見張り(`game`。`{"watch": false}` か、`localai/games.py` の `GameWatcher.status`)。
 - `POST /api/mode` `{"mode": "keep" | "idle" | "off"}`: モデルの載せ方を変える(起こし直すと `LOCAL_AI_MODE` に戻る)。
   `off` は、worker を終わらせて GPU のメモリを空け、頼みを断る(503)。ほかで GPU を使うとき(ゲームなど)に。
   `keep` は、worker を起こして、ずっと載せておく。`idle` は、頼まれたときに起こし、`LOCAL_AI_IDLE_SECONDS` 秒使われなければ降ろす。
+  ゲームの見張り(`LOCAL_AI_GAME_WATCH`)が入っていると、ゲームが始まったら自動で `off` にし、終わったら戻す(`localai/games.py`)。
+  `off` のあいだに断るときの 503 の文には、わけ(「ゲーム中: 名前」など)が入る。
 - `GET  /api/voices`: 読み上げの声の一覧と、既定の声。
 - 声の口(`/api/voice`、`/api/warmup`、`/api/transcribe`、`/api/speak`、`/api/speak-stream`): `localai/voicehttp.py` の頭。
 
@@ -36,7 +39,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from localai import config as configmod  # noqa: E402
-from localai import voice, voicehttp, worker  # noqa: E402
+from localai import games, voice, voicehttp, worker  # noqa: E402
 
 #: worker の用意を待つ長さ(秒)。読み上げは 10〜16 秒(初めてのときは重みを読むのでもっと)。
 READY_TIMEOUT = 300
@@ -70,10 +73,13 @@ class ModelWorker(worker.Worker):
     """`off` のときは起こさない worker。"""
 
     disabled = False
+    #: 降ろしてあるわけ(ゲームの見張りが降ろしたときなど)。断る文に入れる。
+    off_reason: str | None = None
 
     def _ensure(self) -> None:
         if self.disabled and (self.proc is None or self.proc.poll() is not None):
-            raise RuntimeError("モデルを降ろしてある(mode が off)。POST /api/mode で keep か idle にする")
+            why = f"。{self.off_reason}" if self.off_reason else ""
+            raise RuntimeError(f"モデルを降ろしてある(mode が off{why})。POST /api/mode で keep か idle にする")
         super()._ensure()
 
     def stop(self) -> None:
@@ -95,23 +101,28 @@ class App(voice.Voice):
         stt = ModelWorker("stt", stt_argv or [str(HERE / "models" / "stt" / "run.sh"), "--model", config.stt_model], config.idle_seconds, log=log, ready_timeout=READY_TIMEOUT)
         tts = ModelWorker("tts", tts_argv or [str(HERE / "models" / "tts" / "run.sh"), "--voice", config.voice], config.idle_seconds, log=log, ready_timeout=READY_TIMEOUT)
         self.init_voice(stt, tts)
+        self.game: games.GameWatcher | None = None  # ゲームの見張り(入れていなければ None。main が入れる)
+        self.off_reason: str | None = None
         self.mode = ""
         self.set_mode(config.mode, start=False)
         threading.Thread(target=self._maintain, daemon=True).start()
 
     # ---- モデルの載せ方 ----
 
-    def set_mode(self, mode: str, start: bool = True) -> None:
+    def set_mode(self, mode: str, start: bool = True, reason: str | None = None) -> None:
+        """載せ方を変える。`reason` は `off` にするわけ(ゲームの見張りが渡す。手で変えたときは None)。"""
         if mode not in configmod.MODES:
             raise ValueError(f"mode は {' / '.join(configmod.MODES)} のどれか: {mode}")
         with self.mode_lock:
             old, self.mode = self.mode, mode
+            self.off_reason = reason if mode == "off" else None
             for w in (self.stt, self.tts):
                 w.disabled = mode == "off"
+                w.off_reason = self.off_reason
                 w.idle_seconds = math.inf if mode == "keep" else self.config.idle_seconds
             self.retry.clear()
             if old != mode:
-                log(f"モデルの載せ方: {old or '(はじめ)'} → {mode}")
+                log(f"モデルの載せ方: {old or '(はじめ)'} → {mode}" + (f"({reason})" if reason else ""))
             if mode == "off":
                 for w in (self.stt, self.tts):
                     w.stop()
@@ -150,6 +161,8 @@ class App(voice.Voice):
     def status(self) -> dict:
         return {
             "mode": self.mode,
+            "offReason": self.off_reason,
+            "game": self.game.status() if self.game else {"watch": False},
             "idleSeconds": self.config.idle_seconds,
             "hosts": dict(self.hosts),
             "port": self.config.port,
@@ -261,6 +274,12 @@ def main() -> None:
     token = config.token or voicehttp.load_token(config.data_dir, log)
     log(f"設定: {env_file or '.env 無し(環境変数だけ)'}、モデルの載せ方 {config.mode}、データ {config.data_dir}")
     app = App(config)
+    if config.game_watch:
+        probe = games.WindowsProbe(config.game_processes, steam=config.game_steam, ignore_steam_apps=config.game_ignore_steam_apps)
+        app.game = games.GameWatcher(app, probe, poll=config.game_poll, grace=config.game_grace, log=log)
+        log(f"ゲームを見張る(Steam {'見る' if config.game_steam else '見ない'}、名前を挙げたもの {', '.join(config.game_processes) or '無し'}、"
+            f"{config.game_poll:.0f} 秒ごと、終わってから {config.game_grace:.0f} 秒で戻す)")
+        threading.Thread(target=app.game.run, daemon=True).start()
     listener = Listener(app, make_handler(app, token))
     listener.try_bind()
     if not listener.servers:
