@@ -1,6 +1,6 @@
 """WebSocket(RFC 6455)の、要るところだけ。標準のライブラリだけで動く(窓口の側)。
 
-流れてくる音を文字にする口(`/api/listen`)のために書いた(2026-11-29。docs/plans/live-transcribe.md)。
+流れてくる音を文字にする口(`/api/listen`)のために書いた(2026-11-29。docs/plans/archive/live-transcribe.md)。
 
 - サーバの側: `accept_key`(握手の答え)、`Connection`(フレームの読み書き)。
 - 使う側(試しと道具): `client_handshake`、`Connection(..., client=True)`(送るフレームにマスクを付ける)。

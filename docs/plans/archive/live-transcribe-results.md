@@ -13,7 +13,7 @@
 - 音: spark-ai-lab の採点用に集めた 23 本(`~/.local/share/spark-ai-lab/pc-audio/eval/main/clips/`。16 kHz・モノラル。話は 90 秒、声の無いものは 60 秒)。
 - 引数は無し(sx360 のアプリと同じ。既定のまま)。
 - 比べたもの: `segment` の行の `start`、`end`、`lang`、`text` が、全部同じか。
-- 道具は、作業用の一時フォルダの使い捨ての台本(リポジトリには入れていない)。
+- 道具: [`tools/live_compare.py`](../../../tools/live_compare.py)(測ったときは一時フォルダの台本で、あとで同じ中身を道具にした。前の形は、`run.sh` ではなく `live.py` を直接起こす。1 本で同じ結果になることを確かめた)。生の結果(1 つの音につき 1 行の JSON): [速く流す](../../../work/live-transcribe/fast.jsonl)、[実際の速さ](../../../work/live-transcribe/real.jsonl)(`work/` はリポジトリに入れない)。
 
 ### 速く流す(区切りと文字が同じか)
 
@@ -68,6 +68,11 @@
 ### GPU のメモリ
 
 titan は WSL なので、`nvidia-smi` がプロセスごとのメモリを出さない(`[N/A]`)。live の worker 1 つ分は、プランの見積もり(約 1.3 GB)のまま、測っていない(TBD)。
+
+## Step 3: 常駐に入れ、sx360 のアプリで確かめた(2026-11-29)
+
+- 14:04 に常駐の窓口を起こし直し、titan の spark-ai-lab の `run.sh` を中継にした。titan の中で `run.sh` に 20 秒の音を流し、常駐の窓口から `ready` → `segment` 2 つ → `end` が返った。
+- 14:20 に sx360 のアプリを開き直した(sx360 の Claude)。起きてから 4 秒で録り始め、窓口のログに「文字起こしのつなぎ: 始まり」、`/api/status` の `live` が `connected: true`。titan で動いているのは中継と `models/live/worker.py` で、前の形の `live.py` は起きていない。sx360 の記録に区切りが入った(14:23 までに 11 個)。sx360 で見た遅れの数字は、spark-ai-lab の `TODO.md` の「Step 3-2(sx360)」(数が少なく、流れていた音も違うので、前の道との差があるとは言えない)。
 
 ### 気づいたこと
 

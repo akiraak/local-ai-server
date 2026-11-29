@@ -62,7 +62,7 @@ titan では、窓口がゲームを見張っている(`.env` の `LOCAL_AI_GAME
 
 ### 流れてくる音の文字起こし(2026-11-29 から)
 
-spark-ai-lab の pc-audio-log(sx360 のアプリ)が、SSH で titan の `~/spark-ai-lab/apps/pc-audio-log/worker/run.sh` を起こす。`run.sh` は中継(`live_relay.py`)で、音をこの窓口の `/api/listen`(WebSocket)に流す。窓口は、つなぎ 1 つにつき live の worker(`models/live/`)を 1 つ起こす。決まりは `localai/listen.py` と `server.py` の頭、titan で確かめた結果は [結果](../plans/live-transcribe-results.md)。
+spark-ai-lab の pc-audio-log(sx360 のアプリ)が、SSH で titan の `~/spark-ai-lab/apps/pc-audio-log/worker/run.sh` を起こす。`run.sh` は中継(`live_relay.py`)で、音をこの窓口の `/api/listen`(WebSocket)に流す。窓口は、つなぎ 1 つにつき live の worker(`models/live/`)を 1 つ起こす。決まりは `localai/listen.py` と `server.py` の頭、titan で確かめた結果は [結果](../plans/archive/live-transcribe-results.md)。
 
 - いまつながっているか: `/api/status` の `live`(`connected`、`ready`、`audioSeconds`)。ログには「文字起こしのつなぎ: 始まり」「終わり(音 N 秒)」が出る。
 - ゲームの見張りが `off` にしても、文字起こしは続ける(STT と TTS だけ降ろす)。手で `off` にしたときは、つないでいるものを閉じ、新しいつなぎを断る。アプリは、つながらないあいだの音を捨てるので、手で `off` にしているあいだは、PC の音の記録も止まる。

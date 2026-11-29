@@ -1,6 +1,6 @@
 """流れてくる音を、その場で文字にする口(`GET /api/listen`)の、つなぎ 1 つ分。窓口の側。標準のライブラリだけで動く。
 
-2026-11-29 に、spark-ai-lab の pc-audio-log の文字起こしを移すために作った(docs/plans/live-transcribe.md)。
+2026-11-29 に、spark-ai-lab の pc-audio-log の文字起こしを移すために作った(docs/plans/archive/live-transcribe.md)。
 
 つなぎ(WebSocket)1 つにつき、live の worker(`models/live/`)を子のプロセスで 1 つ起こす。
 

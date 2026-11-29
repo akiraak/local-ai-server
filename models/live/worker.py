@@ -2,7 +2,7 @@
 """流れてくる音を、その場で文字にする worker。窓口(`server.py`)が、`/api/listen` のつなぎ 1 つにつき 1 つ、`run.sh` から起こす。GPU を使う。
 
 spark-ai-lab(作り手の別のリポジトリ)の pc-audio-log の `worker/live.py` を、2026-11-29 に写した(中身は同じ。部品の読み方だけ変えた)。
-docs/plans/live-transcribe.md。
+docs/plans/archive/live-transcribe.md。
 
 標準入力から音(16 kHz・モノラル・s16le)を受け、声の区切り(Silero VAD v6)ごとに Whisper large-v3-turbo で文字にして、
 標準出力に 1 行ずつ JSON で書く。
