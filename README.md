@@ -22,13 +22,16 @@ titan で常駐させている。運用の手順は [docs/specs/local-ai-server.
 ```
 アプリ ── HTTP(LAN か 127.0.0.1)──→ server.py(窓口。標準のライブラリだけ)
                                        ├─ 子のプロセス: models/stt/run.sh → worker.py(GPU、venv-stt)
-                                       └─ 子のプロセス: models/tts/run.sh → worker.py(GPU、venv-tts)
+                                       ├─ 子のプロセス: models/tts/run.sh → worker.py(GPU、venv-tts)
+                                       └─ 子のプロセス: models/live/run.sh → worker.py(GPU、venv-stt。/api/listen のつなぎのあいだだけ)
 ```
 
 - 窓口と worker は、標準入出力で 1 行ずつの JSON をやり取りする。worker はポートを開けない。音も文字も残さない。
 - STT と TTS は、別のプロセスと別の Python の環境で動く(faster-whisper と torch の組み合わせがぶつからないように)。
 - worker が落ちても、窓口は残り、起こし直す。
 - 1 つの worker は、1 度に 1 件ずつ処理する。STT と TTS は同時に動ける。
+- 流れてくる音の文字起こし(`/api/listen`)は、WebSocket のつなぎ 1 つにつき、live の worker を 1 つ起こす。録った音を文字にする worker(`/api/transcribe`)とは分けてある(押して話す頼みと、流し続ける文字起こしが、互いを待たないように)。live の worker は、STT と同じ部品の版なので、`venv-stt` を使う(自分の `lock.txt` は持たない)。
+- ゲームの見張りが `off` にしても、流れてくる音の文字起こしは続ける(止めると、つないでいるアプリが音を捨てるので。2026-11-29、利用者)。手で `off` にしたときは止める。
 
 | ディレクトリ | 中身 |
 |---|---|
@@ -78,7 +81,7 @@ curl -s -H "Authorization: Bearer $TOKEN" -d '{"mode": "off"}' http://127.0.0.1:
 | 口 | 何をするか |
 |---|---|
 | `GET /health` | 動いているか(鍵は要らない) |
-| `GET /api/status` | mode、待ち受けているアドレス、worker の様子 |
+| `GET /api/status` | mode、待ち受けているアドレス、worker の様子、文字起こしのつなぎ |
 | `POST /api/mode` | モデルの載せ方を変える |
 | `GET /api/voices` | 読み上げの声の一覧 |
 | `GET /api/voice` | worker の様子 |
@@ -86,6 +89,7 @@ curl -s -H "Authorization: Bearer $TOKEN" -d '{"mode": "off"}' http://127.0.0.1:
 | `POST /api/transcribe` | 録った音を文字にする |
 | `POST /api/speak` | 文字を読み上げた音(WAV)を返す |
 | `POST /api/speak-stream` | 長い文字を分けて、できた順に音を流す(`chunks` で、区切りの中も作りながら細かく) |
+| `GET /api/listen` | WebSocket。流れてくる音を、その場で文字にする(送るもの、返るものは [`localai/listen.py`](localai/listen.py) の頭) |
 
 ```bash
 TOKEN=$(cat ~/.local/share/local-ai-server/token)

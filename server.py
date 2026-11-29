@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """local-ai-server の窓口。ローカルの AI モデル(いまは STT と TTS)を、HTTP の API で出す。
 
-窓口は標準のライブラリだけで動く。GPU を使うのは、子のプロセスの worker(文字にする `models/stt/`、読み上げる `models/tts/`)。
+窓口は標準のライブラリだけで動く。GPU を使うのは、子のプロセスの worker(文字にする `models/stt/`、読み上げる `models/tts/`、
+流れてくる音を文字にする `models/live/`)。
 worker とは 1 行ずつの JSON でやり取りする(`localai/worker.py`)。設定は環境変数(`localai/config.py` の表)。
 
     python3 server.py                     # .env と環境変数のとおりに待ち受ける(既定 127.0.0.1:3041)
@@ -11,7 +12,7 @@ API(`/health` のほかは `Authorization: Bearer <鍵>` が要る):
 
 - `GET  /health`: 動いているか。`{"ok": true}`。鍵は要らない(中身は返さない)。
 - `GET  /api/status`: モデルの載せ方(`mode`)、`off` のわけ(`offReason`。手で降ろしたときは null)、待ち受けているアドレス、
-  worker の様子、ゲームの見張り(`game`。`{"watch": false}` か、`localai/games.py` の `GameWatcher.status`)。
+  worker の様子、流れてくる音の文字起こし(`live`。`{"connected": false}` か、`localai/listen.py` の `LiveSession.status`)、ゲームの見張り(`game`。`{"watch": false}` か、`localai/games.py` の `GameWatcher.status`)。
 - `POST /api/mode` `{"mode": "keep" | "idle" | "off"}`: モデルの載せ方を変える(起こし直すと `LOCAL_AI_MODE` に戻る)。
   `off` は、worker を終わらせて GPU のメモリを空け、頼みを断る(503)。ほかで GPU を使うとき(ゲームなど)に。
   `keep` は、worker を起こして、ずっと載せておく。`idle` は、頼まれたときに起こし、`LOCAL_AI_IDLE_SECONDS` 秒使われなければ降ろす。
@@ -19,6 +20,11 @@ API(`/health` のほかは `Authorization: Bearer <鍵>` が要る):
   `off` のあいだに断るときの 503 の文には、わけ(「ゲーム中: 名前」など)が入る。
 - `GET  /api/voices`: 読み上げの声の一覧と、既定の声。
 - 声の口(`/api/voice`、`/api/warmup`、`/api/transcribe`、`/api/speak`、`/api/speak-stream`): `localai/voicehttp.py` の頭。
+- `GET  /api/listen`(WebSocket): 流れてくる音を、その場で文字にする。送るもの、返るものは `localai/listen.py` の頭。
+  クエリで worker の数字を変えられる(`LIVE_OPTIONS` の名前。例: `?lang=ja&partial-langs=en,ja`)。
+  つなぎ 1 つにつき worker を 1 つ起こす(GPU のメモリ約 1.3 GB をつなぎのあいだだけ)。同時のつなぎは 1 つまでで、
+  新しいつなぎが来たら、前のつなぎを閉じる。`off` のあいだは断る(503)。ただし、ゲームの見張りが `off` にしたときは、
+  続ける(`LOCAL_AI_GAME_KEEP_LIVE=0` で止める)。つないでいる最中に止めるときは、わけを `error` の行で送って閉じる。
 
 頼み方と返りの形は、ここと `localai/voicehttp.py` の頭にだけ書く(`README.md` には写さない)。
 """
@@ -31,7 +37,9 @@ import os
 import sys
 import threading
 import time
+import re
 import socketserver
+import urllib.parse
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -39,7 +47,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from localai import config as configmod  # noqa: E402
-from localai import games, voice, voicehttp, worker  # noqa: E402
+from localai import games, listen, voice, voicehttp, websocket, worker  # noqa: E402
 
 #: worker の用意を待つ長さ(秒)。読み上げは 10〜16 秒(初めてのときは重みを読むのでもっと)。
 READY_TIMEOUT = 300
@@ -48,6 +56,8 @@ MAINTAIN_INTERVAL = 15.0
 RETRY_MAX = 600.0
 #: 待ち受けられなかったアドレスを、もう一度試す間隔(秒)。起きた直後は、Wi-Fi のアドレスがまだ無いことがある。
 BIND_RETRY = 30.0
+#: `/api/listen` のクエリで変えられる、live の worker の数字(名前は `models/live/worker.py` の引数と同じ。中身はそちらの説明)。
+LIVE_OPTIONS = ("lang", "idle-flush", "partial-every", "partial-pause", "partial-langs", "partial-min-prob")
 
 
 class HTTPServer(ThreadingHTTPServer):
@@ -102,8 +112,12 @@ class ModelWorker(worker.Worker):
 class App(voice.Voice):
     log = staticmethod(log)
 
-    def __init__(self, config: configmod.Config, stt_argv: list[str] | None = None, tts_argv: list[str] | None = None):
+    def __init__(self, config: configmod.Config, stt_argv: list[str] | None = None, tts_argv: list[str] | None = None,
+                 live_argv: list[str] | None = None):
         self.config = config
+        self.live_argv = live_argv or [str(HERE / "models" / "live" / "run.sh"), "--model", config.stt_model]
+        self.live: listen.LiveSession | None = None  # いまの、流れてくる音の文字起こしのつなぎ
+        self.live_lock = threading.Lock()
         self.hosts: dict[str, str] = {h: "waiting" for h in config.hosts}  # アドレス → listening / waiting(まだ待ち受けられない)
         self.mode_lock = threading.Lock()
         self.retry: dict[str, tuple[float, int]] = {}  # worker の名前 → (次に起こしてよい時刻, 続けて起こせなかった数)
@@ -135,9 +149,53 @@ class App(voice.Voice):
             if mode == "off":
                 for w in (self.stt, self.tts):
                     w.stop()
+            refused = self.live_refused()
+        if refused:
+            self.stop_live(refused)
         if mode == "keep" and start:
             for w in (self.stt, self.tts):
                 threading.Thread(target=w.warmup, daemon=True).start()
+
+    # ---- 流れてくる音の文字起こし ----
+
+    def live_refused(self) -> str | None:
+        """いま文字起こしのつなぎを断るなら、そのわけ。受けるなら None。"""
+        if self.mode != "off":
+            return None
+        if self.off_reason and self.config.game_keep_live:  # ゲームの見張りが降ろした(わけがあるのは、そのときだけ)
+            return None
+        why = f"。{self.off_reason}" if self.off_reason else ""
+        return f"モデルを降ろしてある(mode が off{why})。POST /api/mode で keep か idle にする"
+
+    def start_live(self, session: listen.LiveSession) -> None:
+        """新しいつなぎを、いまのつなぎにする。前のつなぎがあれば閉じる。"""
+        with self.live_lock:
+            old, self.live = self.live, session
+        if old is not None:
+            old.stop("新しいつなぎが来たので閉じる")
+
+    def end_live(self, session: listen.LiveSession) -> None:
+        with self.live_lock:
+            if self.live is session:
+                self.live = None
+
+    def stop_live(self, why: str) -> None:
+        with self.live_lock:
+            session = self.live
+        if session is not None:
+            session.stop(why)
+
+    def live_argv_for(self, query: str) -> list[str]:
+        """クエリ(`LIVE_OPTIONS` の名前)を、worker の引数にする。知らない名前、おかしな値は `ValueError`。"""
+        argv = list(self.live_argv)
+        for name, values in urllib.parse.parse_qs(query, keep_blank_values=True).items():
+            if name not in LIVE_OPTIONS:
+                raise ValueError(f"知らない名前: {name}({', '.join(LIVE_OPTIONS)} のどれか)")
+            value = values[-1]
+            if not re.fullmatch(r"[A-Za-z0-9.,]{1,40}", value):
+                raise ValueError(f"{name} の値の書き方が違う: {value!r}")
+            argv += [f"--{name}", value]
+        return argv
 
     def _maintain(self) -> None:
         """`keep` のとき、止まっている worker(はじめ、落ちたあと)を起こす。起こせなければ、間を空けて試し直す。"""
@@ -176,6 +234,7 @@ class App(voice.Voice):
             "hosts": dict(self.hosts),
             "port": self.config.port,
             "workers": self.voice_status(),
+            "live": self.live.status() if self.live else {"connected": False},
         }
 
     def voices(self) -> dict:
@@ -197,6 +256,9 @@ def make_handler(app: App, token: str):
                 return
             if path == "/api/status":
                 self.reply(200, app.status())
+                return
+            if path == "/api/listen":
+                self.listen(self.path.partition("?")[2])
                 return
             if path == "/api/voices":
                 try:
@@ -224,6 +286,42 @@ def make_handler(app: App, token: str):
             if self.voice_post(path, query):
                 return
             self.reply(404, {"error": "無い"})
+
+        def listen(self, query: str) -> None:
+            """`/api/listen`: WebSocket の握手をして、つなぎが終わるまで、文字起こしを受け持つ。"""
+            key = self.headers.get("Sec-WebSocket-Key", "")
+            if "websocket" not in self.headers.get("Upgrade", "").lower() or not key:
+                self.reply(426, {"error": "WebSocket でつなぐ(Upgrade: websocket)"})
+                return
+            try:
+                argv = app.live_argv_for(query)
+            except ValueError as e:
+                self.reply(400, {"error": str(e)})
+                return
+            refused = app.live_refused()
+            if refused:
+                self.reply(503, {"error": refused})
+                return
+            self.close_connection = True
+            self.protocol_version = "HTTP/1.1"  # WebSocket の握手は HTTP/1.1 で答える(標準の既定は 1.0)
+            self.send_response(101)
+            self.send_header("Upgrade", "websocket")
+            self.send_header("Connection", "Upgrade")
+            self.send_header("Sec-WebSocket-Accept", websocket.accept_key(key))
+            self.end_headers()
+            self.wfile.flush()
+            conn = websocket.Connection(self.rfile, self.wfile)
+            session = listen.LiveSession(conn, argv, log=app.log, sock=self.connection)
+            app.start_live(session)
+            app.log("文字起こしのつなぎ: 始まり")
+            refused = app.live_refused()  # 確かめてから受けるまでのあいだに off にされていたら
+            if refused:
+                session.stop(refused)
+            try:
+                session.run()
+            finally:
+                app.end_live(session)
+                app.log(f"文字起こしのつなぎ: 終わり(音 {session.bytes_in / 32000:.0f} 秒)")
 
     Handler.app, Handler.token = app, token
     return Handler

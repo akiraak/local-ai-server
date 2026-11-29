@@ -17,6 +17,7 @@
 | `LOCAL_AI_VOICE` | `girl-ja-s2` | 既定の声(声の一覧の名前) |
 | `LOCAL_AI_VOICE_DIR` | `<DATA_DIR>/voice` | 手本の声の音の置き場所 |
 | `LOCAL_AI_GAME_WATCH` | `0` | `1` で、ゲームを見張り、ゲーム中はモデルを降ろす(`localai/games.py`。WSL の中から Windows のコマンドを呼ぶ) |
+| `LOCAL_AI_GAME_KEEP_LIVE` | `1` | ゲーム中も、流れてくる音の文字起こし(`/api/listen`)を続けるか。`0` で、ゲーム中は止めて断る(手で `off` にしたときは、いつも止める) |
 | `LOCAL_AI_GAME_STEAM` | `1` | 見張るとき、Steam のゲーム(`RunningAppID`)を見るか |
 | `LOCAL_AI_GAME_PROCESSES` | (無し) | ゲームとみなすプログラムの名前。`,` で区切る(例: `Minecraft.Windows.exe`)。Steam の外のゲームのため |
 | `LOCAL_AI_GAME_IGNORE_STEAM_APPS` | (無し) | ゲームとみなさない Steam の番号。`,` で区切る(ゲームでない Steam のアプリ) |
@@ -68,6 +69,7 @@ class Config:
     voices: Path = REPO / "models" / "tts" / "voices.json"
     voice: str = "girl-ja-s2"
     game_watch: bool = False
+    game_keep_live: bool = True
     game_steam: bool = True
     game_processes: list[str] = field(default_factory=list)
     game_ignore_steam_apps: set[int] = field(default_factory=set)
@@ -92,6 +94,7 @@ class Config:
             voices=Path(env.get("LOCAL_AI_VOICES") or REPO / "models" / "tts" / "voices.json").expanduser(),
             voice=env.get("LOCAL_AI_VOICE") or "girl-ja-s2",
             game_watch=flag(env.get("LOCAL_AI_GAME_WATCH"), False),
+            game_keep_live=flag(env.get("LOCAL_AI_GAME_KEEP_LIVE"), True),
             game_steam=flag(env.get("LOCAL_AI_GAME_STEAM"), True),
             game_processes=split(env.get("LOCAL_AI_GAME_PROCESSES")),
             game_ignore_steam_apps={int(x) for x in split(env.get("LOCAL_AI_GAME_IGNORE_STEAM_APPS"))},
