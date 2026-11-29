@@ -15,10 +15,12 @@
 
 ### 再起動のあとに上がるまで
 
-1. Windows が起きると、タスク スケジューラのタスクが WSL を起こす(titan にあるもの。このリポジトリの外)。
+1. Windows が起きると、タスク スケジューラのタスク `wsl-autostart` が、ログインしなくても WSL を起こす(titan にあるもの。このリポジトリの外)。
 2. WSL の systemd が起き(`/etc/wsl.conf` の `[boot] systemd=true`)、linger が有効なので、ログインしなくてもユーザーの systemd が動く。
 3. `local-ai-server.service` が起き、`mode` が `keep` なら STT と TTS の worker を順に起こす。
 4. LAN の名前がまだ引けない、または LAN のアドレスがまだ無ければ、窓口は 30 秒ごとに待ち受けを試し直す(`127.0.0.1` は先に使える)。
+
+2026-11-29 に titan を再起動し、ログインせずに、この流れで上がって LAN から使えることを確かめた([結果](../plans/archive/local-ai-server-results.md))。
 
 ## よく使う手順
 
