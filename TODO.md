@@ -10,7 +10,8 @@
   - [x] Step 0: ゲーム中に、流し続ける文字起こしも止めるか決める
     - 決定(2026-11-29、利用者): 続ける。STT と TTS は降ろす。手で `off` にしたときは止める
   - [x] Step 1: WebSocket の部品、`/api/listen`、`models/live/`、試し
-  - [ ] Step 2: titan で、今の `live.py` と同じ文字が返ることと、遅れを確かめる
+  - [x] Step 2: titan で、今の `live.py` と同じ文字が返ることと、遅れを確かめる [結果](docs/plans/live-transcribe-results.md)
+    - 23 本で `segment` が全部同じ(205 個)。遅れの中央値 0.54 → 0.51 秒(増えていない)
   - [ ] Step 3: 常駐に入れ、運用を書く
 - [ ] OpenAI と同じ形の口を足すか決める(`/v1/audio/transcriptions`、`/v1/audio/speech`)
   - 派生元: local-ai-server を作る の「あとで」

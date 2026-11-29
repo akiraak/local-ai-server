@@ -30,7 +30,7 @@ spark-ai-lab の pc-audio-log は、PC で鳴っている音を、titan で、�
 ## 進め方
 
 - Step 1: `localai/websocket.py`(握手とフレーム)と、`/api/listen`、`models/live/`、試し(偽の live の worker)。**済み(2026-11-29)。** 試しは `tests/test_listen.py`(15 件)。
-- Step 2: titan で、試しのポートで、いまの `live.py` と同じ音を流して、同じ文字が返ることと、遅れを確かめる。
+- Step 2: titan で、試しのポートで、いまの `live.py` と同じ音を流して、同じ文字が返ることと、遅れを確かめる。**済み(2026-11-29)。** 採点用の 23 本で、`segment` の区切りと文字が全部同じ(205 個)。実際の速さで流したときの遅れは、中央値 0.54 → 0.51 秒で、増えていない。[結果](live-transcribe-results.md)。
 - Step 3: 常駐に入れ、運用を書く。spark-ai-lab の側で、pc-audio-log の `worker/run.sh` を、ここに流す中継に替える(spark-ai-lab の TODO)。
 
 ## 影響範囲
