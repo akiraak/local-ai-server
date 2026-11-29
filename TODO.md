@@ -21,4 +21,4 @@
     - [ ] 本物の Steam のゲームを起こして閉じ、`off` になり、戻ることを確かめる(利用者がゲームを起こす)
   - [~] Step 3: titan の `.env` に入れ、`docs/specs/local-ai-server.md` に運用を書く
     - [x] 運用を書いた(2026-11-29)。titan の `.env` に `LOCAL_AI_GAME_WATCH=1` を入れて、起こし直した
-    - [ ] Steam の外のゲームがあれば、`LOCAL_AI_GAME_PROCESSES` に足す(利用者に聞く)
+    - [x] Steam の外のゲームを足す: Minecraft 統合版(`Minecraft.Windows.exe`。製品版と Preview の両方がこの名前)を titan の `.env` に足した(2026-11-29、利用者)
