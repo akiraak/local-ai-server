@@ -70,8 +70,16 @@ def main() -> None:
     st = status()
     out["off_reason"] = st["offReason"]
     out["game"] = st["game"]
-    time.sleep(1)
-    out["gpu_off"] = gpu()
+    # worker の様子は、プロセスが終わりきる前に stopped になる。GPU のメモリが落ち着くまで待つ(1 秒ごとに見て、2 回続けて同じか、20 秒まで)
+    last, settled = gpu(), time.monotonic()
+    for _ in range(20):
+        time.sleep(1)
+        now = gpu()
+        if now == last:
+            break
+        last, settled = now, time.monotonic()
+    out["gpu_off"] = last
+    out["gpu_settled_after"] = round(settled - began, 2)
     code, body = call("POST", "/api/transcribe", b"x")
     out["transcribe_while_off"] = {"status": code, "error": body.get("error")}
     game.wait()
