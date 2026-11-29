@@ -45,7 +45,7 @@ titan で常駐する 1 つのサーバにまとめ、どのアプリも HTTP �
   - [ ] LAN から届くようにする。titan の WSL は mirrored で、WSL の中では LAN のアドレスで待ち受けているが、Windows の Hyper-V のファイアウォール(WSL の分)が入ってくるつなぎを断る(既定が Block。2026-11-28 に確かめた)。3041 への入りを LAN の中からだけ許すルールを、利用者が titan の管理者の PowerShell で足す
   - [ ] titan の LAN のアドレスが変わらないようにするか(ルータで固定する。利用者の作業): TBD
   - [ ] Sx360 から LAN を通して呼んで確かめる
-  - [ ] `docs/specs/local-ai-server.md` に、運用の手順と障害のメモを書く
+  - [x] [`docs/specs/local-ai-server.md`](../specs/local-ai-server.md) に、運用の手順と障害のメモを書く(2026-11-28)
 - Phase 3: spark-ai-lab のアプリを、ここを呼ぶ形に移す(spark-ai-lab の TODO で進める)
 - あとで(TBD)
   - 画像を読むモデルを足す(`models/vision/` など)。モデルは spark-ai-lab の「画像から文字を起こすモデルを調査する」で選ぶ

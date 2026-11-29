@@ -1,0 +1,109 @@
+# local-ai-server の運用
+
+全体像と API は [README.md](../../README.md)。作ったときの記録は [plans/local-ai-server.md](../plans/local-ai-server.md) と [結果](../plans/local-ai-server-results.md)。
+
+## どこで動いているか
+
+| 項目 | 中身 |
+|---|---|
+| マシン | titan(Windows の WSL2、ネットワークは mirrored、RTX 3090 Ti 24GB) |
+| クローン | `~/local-ai-server`(systemd のユニットが `%h/local-ai-server` を指すので、この場所に置く) |
+| データ | `~/.local/share/local-ai-server/`: 鍵(`token`)、`venv-stt`、`venv-tts`、重み(`hf/`)、手本の声(`voice/`) |
+| 設定 | `~/local-ai-server/.env`(リポジトリに入れない)。`LOCAL_AI_HOSTS` は `127.0.0.1` と、titan の LAN の名前(ルータの DNS が答える名前。2026-11-28 から。名前は `.env` にだけ書く) |
+| 常駐 | ユーザーの systemd の `local-ai-server.service`(`systemd/install.sh` で入れる) |
+| ポート | 3041 |
+
+### 再起動のあとに上がるまで
+
+1. Windows が起きると、タスク スケジューラのタスクが WSL を起こす(titan にあるもの。このリポジトリの外)。
+2. WSL の systemd が起き(`/etc/wsl.conf` の `[boot] systemd=true`)、linger が有効なので、ログインしなくてもユーザーの systemd が動く。
+3. `local-ai-server.service` が起き、`mode` が `keep` なら STT と TTS の worker を順に起こす(両方そろうまで約 16 秒)。
+4. LAN の名前がまだ引けない、または LAN のアドレスがまだ無ければ、窓口は 30 秒ごとに待ち受けを試し直す(`127.0.0.1` は先に使える)。
+
+## よく使う手順
+
+titan の WSL の中で動かす。
+
+```bash
+# 様子
+systemctl --user status local-ai-server
+journalctl --user -u local-ai-server -f            # worker の出力も、ここに [stt] [tts] を付けて出る
+TOKEN=$(cat ~/.local/share/local-ai-server/token)
+curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:3041/api/status
+
+# 止める / 起こす / 起こし直す
+systemctl --user stop local-ai-server
+systemctl --user start local-ai-server
+systemctl --user restart local-ai-server
+```
+
+### ゲームなどで GPU を空ける
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" -d '{"mode": "off"}'  http://127.0.0.1:3041/api/mode   # 全部降ろす(約 6.4GB 空く)
+curl -s -H "Authorization: Bearer $TOKEN" -d '{"mode": "keep"}' http://127.0.0.1:3041/api/mode   # 戻す(使えるまで約 13 秒)
+```
+
+`off` のあいだ、STT と TTS の頼みは 503 で断る。起こし直すと `.env` の `LOCAL_AI_MODE` に戻る。
+
+### コードを新しくする
+
+```bash
+cd ~/local-ai-server && git pull
+./setup.sh                                  # models/*/lock.txt か voices.json が変わったときだけ
+systemd/install.sh                          # systemd/ が変わったときは入れ直す。そうでなければ restart だけでよい
+systemctl --user restart local-ai-server
+```
+
+### 鍵を変える
+
+`~/.local/share/local-ai-server/token` を消して起こし直すと、新しい鍵を作る(パーミッション 600)。呼んでいるアプリの鍵も変える。
+
+## LAN から呼べるようにする(Windows の側)
+
+titan の WSL は mirrored なので、WSL の中で LAN のアドレスに待ち受ければ、Windows と同じアドレスで届く。ただし、WSL に入ってくるつなぎは、Windows の Hyper-V のファイアウォール(WSL の分)が見る。既定は `DefaultInboundAction: Block` で、3041 を許すルールを足さないと LAN からは届かない(2026-11-28 に確かめた)。
+
+ルールは、titan の**管理者の** PowerShell で足す。`RemoteAddresses` は家の LAN の範囲(例: `192.168.1.0/24`)にして、LAN の外(Tailscale など)からは許さない。
+
+```powershell
+# 足す
+New-NetFirewallHyperVRule -Name "local-ai-server-3041-lan" -DisplayName "local-ai-server (TCP 3041, LAN only)" `
+  -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' `
+  -Protocol TCP -LocalPorts 3041 -RemoteAddresses <LAN の範囲> -Action Allow
+
+# 見る(管理者でなくてよい)
+Get-NetFirewallHyperVRule -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' | Format-Table Name,Action,Protocol,LocalPorts,RemoteAddresses
+Get-NetFirewallHyperVVMSetting -PolicyStore ActiveStore -Name '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}'
+
+# 外す
+Remove-NetFirewallHyperVRule -Name "local-ai-server-3041-lan"
+```
+
+`{40E0AC32-...}` は WSL の VMCreatorId(Microsoft の文書にある決まった値)。
+
+titan の WSL の分の設定は `AllowHostPolicyMerge: True` で、Windows の普通のファイアウォールの受け入れのルールも、WSL に効く。LAN から SSH(22)で WSL に入れるのは、Windows の側にある 22 を許すルールが効いているから(2026-11-28 に確かめた)。3041 には、どちらのルールも無い。上のルールは WSL の分だけに足すので、Windows の側のほかのプログラムには効かない。
+
+`ping` は、届くかを見るのに使えない。WSL の分のルールは ICMP の echo を許していないので、titan の LAN のアドレスに `ping` しても返らない(2026-11-28)。届くかは `curl` で見る。
+
+### LAN の中のほかのマシンから確かめる
+
+```bash
+curl -s -m 5 http://<titan の LAN の名前>:3041/health                       # {"ok": true}
+curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://<titan の LAN の名前>:3041/api/status   # 鍵が無いので 401
+```
+
+## 障害のメモ
+
+| 起きたこと | わけ | 直し方 |
+|---|---|---|
+| titan の中からは LAN のアドレスで届くが、ほかのマシンからは時間切れ | Hyper-V のファイアウォール(WSL の分)が断っている | 上の「LAN から呼べるようにする」のルールを足す |
+| SSH で titan に入れるのに、3041 だけ届かない | SSH の名前が Tailscale のアドレスを指していて LAN を通っていない、または Windows の側に 22 を許すルールがあるだけ(上の節) | `echo $SSH_CONNECTION` で、どのアドレスを通ったかを見る。3041 には上のルールを足す |
+| 待ち受けるときに 10 秒待たされた | 標準の `HTTPServer` が、待ち受けるアドレスの名前を DNS に引いていた | 引かないようにした(2026-11-28、`server.py` の `HTTPServer`) |
+| ログに `待ち受けられない: <LAN の名前>:3041` が続く | 名前が引けない(ルータの DNS に届かない)、または引いたアドレスがこのマシンに無い(起きた直後でネットワークがまだ無い) | 起きた直後なら待つ。`getent hosts <LAN の名前>` で引けるかを見る |
+| titan の LAN のアドレスが変わったあと、LAN から届かない | 名前は起きたときに 1 度だけ引くので、窓口は前のアドレスのまま | 起こし直す(`.env` は直さなくてよい) |
+| STT か TTS が 503 | `mode` が `off`、または worker を起こしている途中・起こせなかった | `/api/status` の `mode` と `workers` を見る。起こせないときはログの `[stt]` `[tts]` を見る(GPU のメモリが足りないなど) |
+
+## 決めていないこと
+
+- titan の LAN のアドレスを固定するか(ルータで DHCP の予約にする): TBD(利用者)。待ち受けも、呼ぶ側も LAN の名前で書けば、変わっても起こし直すだけで済む。ただし、ファイアウォールのルールは LAN の範囲で書くので、範囲が変わらないかぎり直さなくてよい。
+- ゲームを起こしたら自動で `off` にするか: TBD(いまは手で切り替える)。

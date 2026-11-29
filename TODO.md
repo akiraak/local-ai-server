@@ -7,9 +7,18 @@
   - [~] Phase 2: titan で常駐させ、LAN から呼べるようにする
     - [x] systemd で常駐させる(2026-11-28。`127.0.0.1` と LAN のアドレスで待ち受け)
     - [ ] LAN から届くようにする: titan の Hyper-V のファイアウォール(WSL の分)に、3041 を LAN の中からだけ許すルールを足す(利用者が管理者の PowerShell で)
+      - コマンドは `docs/specs/local-ai-server.md` の「LAN から呼べるようにする」。2026-11-28 に読んだ時点で、WSL の分のルールは ICMP と mDNS だけ。いまの SSH は昇格していないので、Claude からは足せない
     - [ ] titan の LAN のアドレスを固定するか決める(ルータの設定。利用者)
+      - 2026-11-28: titan の `.env` の待ち受けを、IP からルータの DNS の名前に変えた。アドレスが変わっても、窓口を起こし直せば追う。呼ぶ側も名前で書ける
     - [ ] Sx360 から LAN を通して呼んで確かめる
-    - [ ] `docs/specs/local-ai-server.md` を書く
+    - [x] `docs/specs/local-ai-server.md` を書く(2026-11-28)
+- [ ] `/api/warmup` に、起こしておく秒を渡せるようにする(2026-11-28)
+  - いまは 15 秒に決まっている。spark-ai-lab の pm-voice と voice-chat は、返事を待つあいだ 30 秒起こしておくので、移すときに要る
+  - 関連: spark-ai-lab の「声のアプリの STT と TTS を、local-ai-server に移す」の Step 1、2
+- [ ] 読み上げを、作りながら細かく返す口を足す(2026-11-28)
+  - TTS の worker にはもうある(`stream`。0.6 秒ほどの音ごとに返す)。窓口の `Worker` は 1 つの頼みに 1 つの返りしか扱えないので、複数の行を返す頼みを扱えるようにする
+  - spark-ai-lab の pc-audio-log の通訳の読み上げが使う。無くても、最初の音が遅くなるだけで動く
+  - 関連: spark-ai-lab の「声のアプリの STT と TTS を、local-ai-server に移す」の Step 3
 - [ ] 画像を読むモデルを足す(利用者、2026-11-28。入れるかもしれない)
   - 関連: spark-ai-lab の「画像から文字を起こすモデルを調査する」
   - 着手するときに決める(TBD): どのモデルか、API の形
