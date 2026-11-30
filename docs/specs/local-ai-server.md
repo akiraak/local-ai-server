@@ -8,7 +8,7 @@
 |---|---|
 | マシン | titan(Windows の WSL2、ネットワークは mirrored、RTX 3090 Ti 24GB) |
 | クローン | `~/local-ai-server`(systemd のユニットが `%h/local-ai-server` を指すので、この場所に置く) |
-| データ | `~/.local/share/local-ai-server/`: 鍵(`token`)、`venv-stt`、`venv-tts`、重み(`hf/`)、手本の声(`voice/`) |
+| データ | `~/.local/share/local-ai-server/`: 鍵(`token`)、`venv-stt`、`venv-tts`、`venv-ocr`、重み(`hf/`)、手本の声(`voice/`) |
 | 設定 | `~/local-ai-server/.env`(リポジトリに入れない)。`LOCAL_AI_HOSTS` は `127.0.0.1` と、titan の LAN の名前(ルータの DNS が答える名前。2026-11-28 から。名前は `.env` にだけ書く) |
 | 常駐 | ユーザーの systemd の `local-ai-server.service`(`systemd/install.sh` で入れる) |
 | ポート | 3041 |
@@ -17,7 +17,7 @@
 
 1. Windows が起きると、タスク スケジューラのタスク `wsl-autostart` が、ログインしなくても WSL を起こす(titan にあるもの。このリポジトリの外)。
 2. WSL の systemd が起き(`/etc/wsl.conf` の `[boot] systemd=true`)、linger が有効なので、ログインしなくてもユーザーの systemd が動く。
-3. `local-ai-server.service` が起き、`mode` が `keep` なら STT と TTS の worker を順に起こす。
+3. `local-ai-server.service` が起き、`mode` が `keep` なら STT、TTS、OCR の worker を起こす。
 4. LAN の名前がまだ引けない、または LAN のアドレスがまだ無ければ、窓口は 30 秒ごとに待ち受けを試し直す(`127.0.0.1` は先に使える)。
 
 2026-11-29 に titan を再起動し、ログインせずに、この流れで上がって LAN から使えることを確かめた([結果](../plans/archive/local-ai-server-results.md))。
@@ -46,7 +46,7 @@ curl -s -H "Authorization: Bearer $TOKEN" -d '{"mode": "off"}'  http://127.0.0.1
 curl -s -H "Authorization: Bearer $TOKEN" -d '{"mode": "keep"}' http://127.0.0.1:3041/api/mode   # 戻す(worker がそろうまで少しかかる)
 ```
 
-`off` のあいだ、STT と TTS の頼みは 503 で断る。起こし直すと `.env` の `LOCAL_AI_MODE` に戻る。空く GPU のメモリは、titan で測った値が [結果](../plans/archive/local-ai-server-results.md) にある。
+`off` のあいだ、STT、TTS、OCR の頼みは 503 で断る。起こし直すと `.env` の `LOCAL_AI_MODE` に戻る。空く GPU のメモリは、titan で測った値が [結果](../plans/archive/local-ai-server-results.md) にある。
 
 ### ゲームを起こしたら、自動で降ろす(2026-11-29 から)
 
@@ -65,7 +65,7 @@ titan では、窓口がゲームを見張っている(`.env` の `LOCAL_AI_GAME
 spark-ai-lab の pc-audio-log(sx360 のアプリ)が、SSH で titan の `~/spark-ai-lab/apps/pc-audio-log/worker/run.sh` を起こす。`run.sh` は中継(`live_relay.py`)で、音をこの窓口の `/api/listen`(WebSocket)に流す。窓口は、つなぎ 1 つにつき live の worker(`models/live/`)を 1 つ起こす。決まりは `localai/listen.py` と `server.py` の頭、titan で確かめた結果は [結果](../plans/archive/live-transcribe-results.md)。
 
 - いまつながっているか: `/api/status` の `live`(`connected`、`ready`、`audioSeconds`)。ログには「文字起こしのつなぎ: 始まり」「終わり(音 N 秒)」が出る。
-- ゲームの見張りが `off` にしても、文字起こしは続ける(STT と TTS だけ降ろす)。手で `off` にしたときは、つないでいるものを閉じ、新しいつなぎを断る。アプリは、つながらないあいだの音を捨てるので、手で `off` にしているあいだは、PC の音の記録も止まる。
+- ゲームの見張りが `off` にしても、文字起こしは続ける(STT、TTS、OCR だけ降ろす)。手で `off` にしたときは、つないでいるものを閉じ、新しいつなぎを断る。アプリは、つながらないあいだの音を捨てるので、手で `off` にしているあいだは、PC の音の記録も止まる。
 - 窓口を起こし直すと、つないでいたものは切れる。アプリは、間を空けて、ひとりでにつなぎ直す。
 - 窓口のコードを新しくするときは、先にこちらを起こし直してから、spark-ai-lab を `git pull` する(spark-ai-lab の中継が、新しい口を前提にすることがあるため)。
 
@@ -123,7 +123,7 @@ curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://<titan の LAN の名前>:3
 | SSH で titan に入れるのに、3041 だけ届かない | SSH の名前が Tailscale のアドレスを指していて LAN を通っていない、または Windows の側に 22 を許すルールがあるだけ(上の節) | `echo $SSH_CONNECTION` で、どのアドレスを通ったかを見る。3041 には上のルールを足す |
 | ログに `待ち受けられない: <LAN の名前>:3041` が続く | 名前が引けない(ルータの DNS に届かない)、または引いたアドレスがこのマシンに無い(起きた直後でネットワークがまだ無い) | 起きた直後なら待つ。`getent hosts <LAN の名前>` で引けるかを見る |
 | titan の LAN のアドレスが変わったあと、LAN から届かない | 名前は起きたときに 1 度だけ引くので、窓口は前のアドレスのまま | 起こし直す(`.env` は直さなくてよい) |
-| STT か TTS が 503 | `mode` が `off`、または worker を起こしている途中・起こせなかった | `/api/status` の `mode` と `workers` を見る。起こせないときはログの `[stt]` `[tts]` を見る(GPU のメモリが足りないなど) |
+| STT、TTS、OCR が 503 | `mode` が `off`、または worker を起こしている途中・起こせなかった | `/api/status` の `mode` と `workers` を見る。起こせないときはログの `[stt]` `[tts]` `[ocr]` を見る(GPU のメモリが足りないなど) |
 | pc-audio-log の文字が出ず、つなぎ直しを繰り返す | 窓口が止まっている、手で `off` にしている、または鍵が違う | `systemctl --user status local-ai-server` と `/api/status` の `mode` を見る。中継のわけは、アプリの画面(標準エラーの最後の行)に出る |
 | ゲームをしていないのに 503(「ゲーム中: …」) | ゲームの見張りが、ゲームでないもの(Steam のアプリなど)をゲームとみなしている | `/api/status` の `game.playing` を見て、除く(上の「ゲームを起こしたら、自動で降ろす」)。すぐ使うなら手で `keep` にする |
 

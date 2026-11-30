@@ -1,5 +1,32 @@
 # DONE
 
+- [x] 2026-11-29 画像を読むモデルを足す(利用者、2026-11-28) [plan](docs/plans/archive/image-ocr.md)
+  - 関連: spark-ai-lab の「画像から文字を起こすモデルを調査する」(プランは spark-ai-lab の `docs/plans/image-ocr.md`、結果は `docs/plans/image-ocr-results.md`)
+  - 決定(2026-11-29、利用者): 入れるのは、画像から文字にするところだけ。精度が高く、速く、無料のもの。まとめや訳すはアプリの側なので入れない
+  - 決定(2026-11-29、spark-ai-lab の調査の Step 4): モデルは YomiToku 0.16.3(PyPI `yomitoku`、重みは Hugging Face の `KotaroKinoshita/yomitoku-*`)。ゆがみ直しあり、ルビは無視。titan で 1 枚 0.5 秒、PyTorch の最大 1,750 MiB。ライセンスは CC BY-NC-SA 4.0(非商用。自分で使う分には無料)
+    - 決定(2026-11-29、利用者): 非商用のライセンスで困らない(「商用にしないので大丈夫」)。入れるときに、`README.md` の「モデル」の表に、ライセンス(CC BY-NC-SA 4.0、非商用)と取ってくる場所を書く
+    - 看板などの写真の中の文字は、作った側が対象外としている。入れたあと、spark-ai-lab の調査の Step 5 で、本物の写真を送って確かめる。読めなければ GLM-OCR(`zai-org/GLM-OCR`、MIT、4.9 秒、2,440 MiB)に替えるか足す
+  - 案(入れる形。着手するときにプランで決める):
+    - 口: `POST /api/ocr`。本文に画像(PNG、JPEG)。返りは JSON(書き出した文字、Markdown、かかった秒)。ほかの口と同じ鍵。LAN の中から呼べる
+    - worker: `models/ocr/`。STT や TTS と同じく子のプロセスで、1 行ずつの JSON でやり取りする。環境は別の `venv-ocr`(yomitoku は torch と onnxruntime と opencv を入れる。spark-ai-lab の試しでは、torch 2.11.0+cu128 と同じ環境で動いた)
+    - 載せ方: `keep`、`idle`、`off` に従う。ゲームの見張りの `off` で降ろす。GPU のメモリは約 1.7 GB 増える
+    - 試し: GPU の要らない偽の worker。titan では、spark-ai-lab の `experiments/image-ocr/` の 17 枚で、同じ文字が返ることを確かめる
+  - 引き継ぎ(2026-11-29、spark-ai-lab の調査から。titan で確かめたこと):
+    - YomiToku の呼び方(spark-ai-lab の `experiments/image-ocr/run_model.py` の `YomiToku`): `from yomitoku import DocumentAnalyzer`、`DocumentAnalyzer(configs={}, device="cuda", visualize=False, ignore_ruby=True, enable_dewarp=True)`。画像は BGR の numpy の配列で渡す(`analyzer(bgr)` が `(results, ocr, layout)` を返す)。Markdown は `yomitoku.export.export_markdown.convert_markdown(results, out_path, False, None, False, False, 200, "figures")`(図を書き出さない引数)で作れる。Markdown の中の記号は `\` で逃がしてある(`\[`、`\-`)
+    - 部品の重み(5 つ。`KotaroKinoshita/yomitoku-text-detector-dbnet-v2_1`、`-text-recognizer-parseq-middle-dynw-v5`、`-layout-parser-rtdtrv2-v2`、`-table-structure-recognizer-rtdtrv2-open-beta`、`-dewarper-pagenet-v2`)は、初めて使うときに Hugging Face から `HF_HOME` に取ってくる。titan の local-ai-server の `HF_HOME` には、調査のときに取ったものがもうある
+    - 読み込みは、重みがあるとき約 40 秒(ゆがみ直しの部品を含む)。初回は重みを取る分で数分
+    - 入れた版(titan で動いた組み合わせ): yomitoku 0.16.3、torch 2.11.0+cu128。yomitoku は onnxruntime、opencv-python、timm なども入れる。torch と transformers は入れ替えなかった
+    - 試しの画像と正解: titan の `~/.local/share/spark-ai-lab/image-ocr/set1/`(`images/`、`truth/`、`manifest.json`)。調査のときに出た文字: `~/.local/share/spark-ai-lab/image-ocr/out/yomitoku-dewarp/<名前>.txt`(口を通して同じ文字が返るかの比べ先)。採点は spark-ai-lab の `experiments/image-ocr/score.py`(textnorm で、CER と、読む順を気にしない F1)。調査のときの数字: 17 枚で CER 0.027、F1 0.995、1 枚 0.2〜1.6 秒、PyTorch の最大 1,750 MiB
+    - 気を付けること: 傾いた縦書きの写真は、ゆがみ直しが無いと読めない(CER 0.961)。ゆがみ直しありだと、まっすぐなルビのページで少し悪くなる(CER 0.017 → 0.060)。画面の写しは、欄を読む順が見た目と違うことがある(端末のログを列ごとに読むなど)
+    - 呼ぶ側の、写真を送って確かめる作業は、spark-ai-lab の「画像から文字を起こすモデルを調査する」の Step 5(この口ができてから、iPhone や sx360 から送る)
+  - [x] Step 1: プランを作る(`docs/plans/image-ocr.md`。口の形、返す形、worker、環境、載せ方、試し)
+  - [x] Step 2: `models/ocr/`(`run.sh`、`worker.py`、`lock.txt`)、`setup.sh` に `venv-ocr`、`POST /api/ocr`、偽の worker の試し(`tests/`)
+  - [x] Step 3: titan で、試しのポートで、17 枚を口に通し、調査のときと同じ文字が返ることと、秒、GPU のメモリを確かめる [結果](docs/plans/archive/image-ocr-results.md)
+    - 17 枚とも Markdown が調査のときと同じ。中央値 0.41 秒、最大 1.49 秒。GPU のメモリは、読んでいるあいだ +3.5 GB、5 秒来なければ返して +1.1 GB
+  - [x] Step 4: 常駐に入れる。`README.md` の「モデル」の表(YomiToku、CC BY-NC-SA 4.0、取ってくる場所)と口の一覧、`docs/specs/local-ai-server.md` の運用を直す
+    - 常駐の窓口を起こし直した(2026-11-29 17:35)。OCR も載り、GPU のメモリは +1.05 GB。LAN の名前で呼んで文字が返った
+    - 残り: 写真(看板など)を送って確かめるのは、spark-ai-lab の調査の Step 5。HEIC と見開きを受けるかは、そこで決める(TBD)
+
 - [x] 2026-11-29 流れてくる音を、その場で文字にする口を足す(利用者、2026-11-29) [plan](docs/plans/archive/live-transcribe.md)
   - 決定(2026-11-29、利用者): pc-audio-log の文字起こしを移すので、作る
   - 関連: spark-ai-lab の「pc-audio-log の文字起こしを、local-ai-server に移す」

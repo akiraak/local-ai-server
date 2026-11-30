@@ -2,7 +2,7 @@
 
 家の GPU のマシンで、ローカルの AI モデルを動かし、HTTP の API で出すサーバ。家の Wi-Fi(LAN)の中のアプリから呼ぶ。
 
-いま出しているのは、声を文字にする(STT)と、文字を読み上げる(TTS)。画像を読むモデルも、あとで足すかもしれない。
+いま出しているのは、声を文字にする(STT)、文字を読み上げる(TTS)、画像から文字を起こす(OCR)。
 
 titan で常駐させている。運用の手順は [docs/specs/local-ai-server.md](docs/specs/local-ai-server.md)、作ったときの記録は [docs/plans/archive/local-ai-server.md](docs/plans/archive/local-ai-server.md)。
 
@@ -14,6 +14,7 @@ titan で常駐させている。運用の手順は [docs/specs/local-ai-server.
 | STT の声の区切り | Silero VAD v6 | MIT | faster-whisper に入っているもの |
 | TTS | Qwen3-TTS-12Hz-1.7B-Base(手本の声をまねる) | Apache-2.0 | Hugging Face `Qwen/Qwen3-TTS-12Hz-1.7B-Base` |
 | TTS の作る輪 | faster-qwen3-tts(同じ重みのまま、CUDA Graphs で速くしたもの) | MIT | PyPI |
+| OCR | YomiToku 0.16.3(文字を見つける、読む、レイアウト、表、ゆがみ直しの 5 つの部品。量子化なし) | CC BY-NC-SA 4.0(非商用。商用にしないので使う。2026-11-29、利用者) | PyPI `yomitoku`、重みは Hugging Face `KotaroKinoshita/yomitoku-*` |
 
 モデルの重み、手本の声の音、鍵は、リポジトリに入れない(置き場所は下の「設定」)。
 
@@ -23,13 +24,15 @@ titan で常駐させている。運用の手順は [docs/specs/local-ai-server.
 アプリ ── HTTP(LAN か 127.0.0.1)──→ server.py(窓口。標準のライブラリだけ)
                                        ├─ 子のプロセス: models/stt/run.sh → worker.py(GPU、venv-stt)
                                        ├─ 子のプロセス: models/tts/run.sh → worker.py(GPU、venv-tts)
-                                       └─ 子のプロセス: models/live/run.sh → worker.py(GPU、venv-stt。/api/listen のつなぎのあいだだけ)
+                                       ├─ 子のプロセス: models/live/run.sh → worker.py(GPU、venv-stt。/api/listen のつなぎのあいだだけ)
+                                       └─ 子のプロセス: models/ocr/run.sh → worker.py(GPU、venv-ocr)
 ```
 
 - 窓口と worker は、標準入出力で 1 行ずつの JSON をやり取りする。worker はポートを開けない。音も文字も残さない。
-- STT と TTS は、別のプロセスと別の Python の環境で動く(faster-whisper と torch の組み合わせがぶつからないように)。
+- STT、TTS、OCR は、別のプロセスと別の Python の環境で動く(faster-whisper、torch、yomitoku の組み合わせがぶつからないように)。
 - worker が落ちても、窓口は残り、起こし直す。
-- 1 つの worker は、1 度に 1 件ずつ処理する。STT と TTS は同時に動ける。
+- 1 つの worker は、1 度に 1 件ずつ処理する。STT、TTS、OCR は同時に動ける。
+- OCR の worker も、STT と TTS と同じく `mode` に従う。声の口(`/api/warmup`、GPU を起こしておく計算)は、OCR の worker を起こさない。頼みが 5 秒来なければ、PyTorch が取っておいた GPU のメモリを返す(GPU を分け合うので。使う量は [結果](docs/plans/archive/image-ocr-results.md))。
 - 流れてくる音の文字起こし(`/api/listen`)は、WebSocket のつなぎ 1 つにつき、live の worker を 1 つ起こす。録った音を文字にする worker(`/api/transcribe`)とは分けてある(押して話す頼みと、流し続ける文字起こしが、互いを待たないように)。live の worker は、STT と同じ部品の版なので、`venv-stt` を使う(自分の `lock.txt` は持たない)。
 - ゲームの見張りが `off` にしても、流れてくる音の文字起こしは続ける(止めると、つないでいるアプリが音を捨てるので。2026-11-29、利用者)。手で `off` にしたときは止める。
 
@@ -47,7 +50,7 @@ titan で常駐させている。運用の手順は [docs/specs/local-ai-server.
 
 ```bash
 cp .env.example .env               # マシンに合わせて直す
-./setup.sh <手本の音のあるフォルダ>   # 初回だけ。Python の環境(約 8GB)、モデルの重み、手本の声
+./setup.sh <手本の音のあるフォルダ>   # 初回だけ。Python の環境(約 15GB)、モデルの重み、手本の声
 python3 server.py                  # 前で動かして試す
 systemd/install.sh                 # 常駐させる(ユーザーの systemd)
 python3 -m pytest -q tests/        # 試し(GPU は要らない。numpy が要る試しもある)
@@ -84,6 +87,7 @@ curl -s -H "Authorization: Bearer $TOKEN" -d '{"mode": "off"}' http://127.0.0.1:
 | `GET /api/status` | mode、待ち受けているアドレス、worker の様子、文字起こしのつなぎ |
 | `POST /api/mode` | モデルの載せ方を変える |
 | `GET /api/voices` | 読み上げの声の一覧 |
+| `POST /api/ocr` | 画像(PNG、JPEG)から文字を起こす(飾りの無い文字と Markdown) |
 | `GET /api/voice` | worker の様子 |
 | `POST /api/warmup` | worker を先に起こし、しばらく GPU を省電力に落とさない |
 | `POST /api/transcribe` | 録った音を文字にする |
@@ -95,6 +99,7 @@ curl -s -H "Authorization: Bearer $TOKEN" -d '{"mode": "off"}' http://127.0.0.1:
 TOKEN=$(cat ~/.local/share/local-ai-server/token)
 curl -s -H "Authorization: Bearer $TOKEN" --data-binary @voice.m4a "http://127.0.0.1:3041/api/transcribe?lang=ja"
 curl -s -H "Authorization: Bearer $TOKEN" -d '{"text": "こんにちは。"}' http://127.0.0.1:3041/api/speak -o hello.wav
+curl -s -H "Authorization: Bearer $TOKEN" --data-binary @page.png http://127.0.0.1:3041/api/ocr
 ```
 
 ## 守り
@@ -105,4 +110,4 @@ curl -s -H "Authorization: Bearer $TOKEN" -d '{"text": "こんにちは。"}' ht
 
 ## 由来
 
-STT と TTS の部品は、作り手の別のリポジトリ(spark-ai-lab、非公開)の `libs/pcaudio/` から、2026-11-28 に写した。コードの説明の中の `spark-ai-lab/docs/plans/...` は、そのリポジトリの記録を指す。
+STT と TTS の部品は、作り手の別のリポジトリ(spark-ai-lab、非公開)の `libs/pcaudio/` から、2026-11-28 に写した。OCR のモデルの選び方と呼び方は、同じリポジトリの「画像から文字を起こすモデルを調査する」(2026-11-29)から。コードの説明の中の `spark-ai-lab/docs/plans/...` は、そのリポジトリの記録を指す。

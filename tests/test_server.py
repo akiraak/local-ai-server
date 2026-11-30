@@ -45,6 +45,13 @@ FAKE_WORKER = textwrap.dedent('''
                     break
             else:
                 print(json.dumps({"type": "end", "id": req["id"], "chunks": 3}), flush=True)
+        elif "image" in req:
+            data = base64.b64decode(req["image"])
+            if data == b"broken":
+                print(json.dumps({"type": "error", "id": req["id"], "message": "画像として開けない"}), flush=True)
+            else:
+                print(json.dumps({"type": "text", "id": req["id"], "text": f"{len(data)} バイトの画像", "markdown": "\\# 見出し",
+                                  "width": 4, "height": 3, "model_seconds": 0.2}), flush=True)
         elif "audio" in req:
             n = len(base64.b64decode(req["audio"]))
             print(json.dumps({"type": "text", "id": req["id"], "text": f"{n} バイト", "lang": "ja", "audio_seconds": 1.0, "model_seconds": 0.1, "segments": 1}), flush=True)
@@ -123,15 +130,15 @@ class ServerTest(unittest.TestCase):
         argv = [sys.executable, str(script)]
         server.log = lambda text: None
         server.App.log = staticmethod(lambda text: None)
-        self.app = server.App(self.config, stt_argv=argv, tts_argv=argv)
-        for w in (self.app.stt, self.app.tts):
+        self.app = server.App(self.config, stt_argv=argv, tts_argv=argv, ocr_argv=argv)
+        for w in self.app.model_workers():
             w.log = lambda text: None
         self.listener = server.Listener(self.app, server.make_handler(self.app, "kagi"))
         self.listener.try_bind()
 
     def tearDown(self):
         self.listener.shutdown()
-        for w in (self.app.stt, self.app.tts):
+        for w in self.app.model_workers():
             w._stop()
         self.tmp.cleanup()
 
@@ -250,6 +257,39 @@ class SpeakChunks(ServerTest):
         self.assertEqual(self.stream({"text": self.TEXT, "chunks": "yes"})[0], 400)
 
 
+class Ocr(ServerTest):
+    def test_reads_image(self):
+        status, data = self.call("POST", "/api/ocr", b"\x89PNG1234")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(data), {"text": "8 バイトの画像", "markdown": "\\# 見出し", "width": 4, "height": 3, "modelSeconds": 0.2})
+        self.assertEqual(json.loads(self.call("GET", "/api/status")[1])["workers"]["ocr"]["state"], "ready")
+        self.assertEqual(self.app.stt.status()["state"], "stopped")  # 声の worker は起こさない
+
+    def test_rejects(self):
+        self.assertEqual(self.call("POST", "/api/ocr", token=None)[0], 401)
+        self.assertEqual(self.call("POST", "/api/ocr")[0], 400)  # 空
+        status, data = self.call("POST", "/api/ocr", b"broken")  # worker が読めなかった
+        self.assertEqual((status, json.loads(data)["error"]), (400, "画像として開けない"))
+        self.assertEqual(self.call("POST", "/api/ocr", b"ok")[0], 200)  # worker は続ける
+        with mock.patch.object(server, "OCR_MAX_BYTES", 3):
+            self.assertEqual(self.call("POST", "/api/ocr", b"1234")[0], 400)
+
+    def test_follows_mode(self):
+        self.assertEqual(self.call("POST", "/api/ocr", b"1")[0], 200)
+        body = self.post_json("/api/mode", {"mode": "off"})[1]
+        self.assertEqual(body["workers"]["ocr"]["state"], "stopped")
+        status, data = self.call("POST", "/api/ocr", b"1")
+        self.assertEqual(status, 503)
+        self.assertIn("off", json.loads(data)["error"])
+        self.call("POST", "/api/warmup", b"{}")  # 声の warmup は OCR を起こさない
+        self.post_json("/api/mode", {"mode": "idle"})
+        self.call("POST", "/api/warmup", b"{}")
+        time.sleep(0.3)
+        self.assertEqual(self.app.ocr.status()["state"], "stopped")
+        self.post_json("/api/mode", {"mode": "keep"})
+        self.assertTrue(wait_for(lambda: self.app.ocr.status()["state"] == "ready"))
+
+
 class Warmup(ServerTest):
     def test_default_and_seconds(self):
         status, body = self.post_json("/api/warmup", {})
@@ -364,7 +404,7 @@ class Listening(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             config = configmod.Config(hosts=["127.0.0.1", "192.0.2.123"], port=free_port(), data_dir=Path(tmp), mode="idle", voices=Path(tmp) / "v.json")
             server.log = lambda text: None
-            app = server.App(config, stt_argv=["true"], tts_argv=["true"])
+            app = server.App(config, stt_argv=["true"], tts_argv=["true"], ocr_argv=["true"])
             listener = server.Listener(app, server.make_handler(app, "kagi"))
             try:
                 listener.try_bind()
