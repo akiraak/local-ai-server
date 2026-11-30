@@ -1,5 +1,10 @@
 # DONE
 
+- [-] 2026-11-29 OpenAI と同じ形の口を足すか決める(`/v1/audio/transcriptions`、`/v1/audio/speech`)
+  - 派生元: local-ai-server を作る の「あとで」
+  - 着手するときに決める(TBD): 要るか
+  - 決定(2026-11-29、利用者): 閉じる(作らない)
+
 - [x] 2026-11-29 画像を読むモデルを足す(利用者、2026-11-28) [plan](docs/plans/archive/image-ocr.md)
   - 関連: spark-ai-lab の「画像から文字を起こすモデルを調査する」(プランは spark-ai-lab の `docs/plans/image-ocr.md`、結果は `docs/plans/image-ocr-results.md`)
   - 決定(2026-11-29、利用者): 入れるのは、画像から文字にするところだけ。精度が高く、速く、無料のもの。まとめや訳すはアプリの側なので入れない

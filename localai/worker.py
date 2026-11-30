@@ -10,12 +10,25 @@ import collections
 import json
 import queue
 import subprocess
+import sys
 import threading
 import time
 
 
+#: ログの 1 行を書き終えるまで、ほかのスレッドに書かせない。
+LOG_LOCK = threading.Lock()
+
+
 def print_log(text: str) -> None:
-    print(time.strftime("%Y-%m-%d %H:%M:%S"), text, flush=True)
+    """時刻を付けて、ログを 1 行書く。窓口のどのスレッドから呼んでもよい。
+
+    行をまるごと作ってから、lock を持って 1 度で書く。`print(時刻, 文字)` は、時刻、空白、文字、改行を別々に書くので、
+    ほかのスレッド(worker の出力を読むスレッドなど)の行が間に入り、2 つの行が 1 行にくっついた(2026-11-29、titan の常駐の窓口)。
+    """
+    line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}\n"
+    with LOG_LOCK:
+        sys.stdout.write(line)
+        sys.stdout.flush()
 
 
 class Worker:

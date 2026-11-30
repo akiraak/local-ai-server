@@ -85,7 +85,7 @@ class HTTPServer(ThreadingHTTPServer):
 
 
 def log(text: str) -> None:
-    print(time.strftime("%Y-%m-%d %H:%M:%S"), text, flush=True)
+    worker.print_log(text)  # 行が混ざらないように、worker の部品と同じ書き方(lock)を使う
 
 
 class ModelWorker(worker.Worker):
