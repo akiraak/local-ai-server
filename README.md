@@ -10,11 +10,11 @@ titan で常駐させている。運用の手順は [docs/specs/local-ai-server.
 
 | 種類 | モデル | ライセンス | 取ってくる場所 |
 |---|---|---|---|
-| STT | Whisper large-v3-turbo(faster-whisper、CTranslate2 に変えたもの) | MIT | Hugging Face `mobiuslabsgmbh/faster-whisper-large-v3-turbo` |
-| STT の声の区切り | Silero VAD v6 | MIT | faster-whisper に入っているもの |
-| TTS | Qwen3-TTS-12Hz-1.7B-Base(手本の声をまねる) | Apache-2.0 | Hugging Face `Qwen/Qwen3-TTS-12Hz-1.7B-Base` |
-| TTS の作る輪 | faster-qwen3-tts(同じ重みのまま、CUDA Graphs で速くしたもの) | MIT | PyPI |
-| OCR | YomiToku 0.16.3(文字を見つける、読む、レイアウト、表、ゆがみ直しの 5 つの部品。量子化なし) | CC BY-NC-SA 4.0(非商用。商用にしないので使う。2026-11-29、利用者) | PyPI `yomitoku`、重みは Hugging Face `KotaroKinoshita/yomitoku-*` |
+| STT | Whisper large-v3-turbo([faster-whisper](https://github.com/SYSTRAN/faster-whisper)、CTranslate2 に変えたもの) | MIT | Hugging Face [`mobiuslabsgmbh/faster-whisper-large-v3-turbo`](https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo) |
+| STT の声の区切り | [Silero VAD](https://github.com/snakers4/silero-vad) v6 | MIT | faster-whisper に入っているもの |
+| TTS | [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS)-12Hz-1.7B-Base(手本の声をまねる) | Apache-2.0 | Hugging Face [`Qwen/Qwen3-TTS-12Hz-1.7B-Base`](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base) |
+| TTS の作る輪 | [faster-qwen3-tts](https://github.com/andimarafioti/faster-qwen3-tts)(同じ重みのまま、CUDA Graphs で速くしたもの) | MIT | PyPI [`faster-qwen3-tts`](https://pypi.org/project/faster-qwen3-tts/) |
+| OCR | [YomiToku](https://github.com/kotaro-kinoshita/yomitoku) 0.16.3(文字を見つける、読む、レイアウト、表、ゆがみ直しの 5 つの部品。量子化なし) | CC BY-NC-SA 4.0(非商用。商用にしないので使う。2026-11-29、利用者) | PyPI [`yomitoku`](https://pypi.org/project/yomitoku/)、重みは Hugging Face [`KotaroKinoshita/yomitoku-*`](https://huggingface.co/KotaroKinoshita) |
 
 モデルの重み、手本の声の音、鍵は、リポジトリに入れない(置き場所は下の「設定」)。
 
