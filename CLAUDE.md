@@ -10,7 +10,7 @@
 
 ## 実行環境
 
-- 常駐させるのは titan(Windows の WSL2、ネットワークは mirrored、RTX 3090 Ti 24GB)。spark(RTX Spark、メモリ 128GB)が届いたら、移すかを決める(TBD)。
+- 常駐させるのは titan(Windows の WSL2、ネットワークは mirrored、RTX 3090 Ti 24GB)。RTX Spark(メモリ 128GB)が届いたら、移すかを決める(TBD)。
 - 開発は Sx360(WSL2、GPU なし)でもする。GPU の要らない試しは、どのマシンでも動く。
 - GPU やモデルを使うコマンドを動かす前に、`nvidia-smi` と `free -h` で、いるマシンを確かめる。
 - 速さとメモリの数字は、測ったマシンの名前を付けて、数字で残す。
