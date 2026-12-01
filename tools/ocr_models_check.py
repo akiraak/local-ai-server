@@ -9,7 +9,7 @@
 - 秒は、頼んでから返りが届くまでと、返りの `modelSeconds`。`--repeat` で全部を何回か通す(はじめの回は、worker を起こす秒を含む)。
 - GPU のメモリは、`nvidia-smi` があれば、始める前と、モデルごとに通し終えたあとの全体の値(MiB)。
 - 返った文字と数字は `work/ocr-models/`(リポジトリに入れない)に書く: `out/<モデル>/<名前>.md`、`.txt`、`check.json`。
-- 使った結果: docs/plans/ocr-models-results.md。
+- 使った結果: docs/plans/archive/ocr-models-results.md。
 """
 
 from __future__ import annotations

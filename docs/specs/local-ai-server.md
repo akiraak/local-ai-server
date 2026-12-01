@@ -71,7 +71,7 @@ spark-ai-lab の pc-audio-log(sx360 のアプリ)が、SSH で titan の `~/spar
 
 ### OCR の 2 つ目のモデル(GLM-OCR。2026-11-30 から)
 
-`POST /api/ocr?model=glm-ocr` で、YomiToku の代わりに GLM-OCR で読む。作りの違うモデルで読み比べて、YomiToku の読み違いを確かめるためのもの。決まりは `server.py` と `localai/ocr_glm.py` の頭、測った数字は [結果](../plans/ocr-models-results.md)。
+`POST /api/ocr?model=glm-ocr` で、YomiToku の代わりに GLM-OCR で読む。作りの違うモデルで読み比べて、YomiToku の読み違いを確かめるためのもの。決まりは `server.py` と `localai/ocr_glm.py` の頭、測った数字は [結果](../plans/archive/ocr-models-results.md)。
 
 - 入れる: `./setup.sh --with-glm-ocr`(環境 `venv-ocr-glm` と重み)。一度入れれば、あとの `./setup.sh` は付けなくても入れ直す。入れたかは `/api/status` の `ocrModels`。
 - 外す: `venv-ocr-glm` を消す(`/api/ocr?model=glm-ocr` は 503 になる)。

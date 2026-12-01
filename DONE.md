@@ -1,5 +1,18 @@
 # DONE
 
+- [x] 2026-11-30 OCR でモデルを選べるようにする(2 つ目のモデルに GLM-OCR)(利用者、2026-11-30) [plan](docs/plans/archive/ocr-models.md) [結果](docs/plans/archive/ocr-models-results.md)
+  - 利用者の案: 「local-ai-server での文字起こし時に AI モデルを指定できるようにして、今後のチェックにも使えるようにしておく」
+  - 使い道: 呼ぶアプリの側で、YomiToku の読み違いを、作りの違うモデルで読み比べて確かめる
+  - 決定(2026-11-30、利用者): 形はプランのとおり(`POST /api/ocr?model=<名前>`、既定は YomiToku のまま、2 つ目は GLM-OCR([`zai-org/GLM-OCR`](https://huggingface.co/zai-org/GLM-OCR))を別の worker で)
+  - [x] Step 1(titan): GLM-OCR を縦書きのページと作った画像で試す
+    - 作った縦書きのページは読めた(CER 0.009〜0.016)。本物の本のページは試さずに閉じる(2026-11-30、利用者)
+  - [x] Step 2: 窓口で、`model` のクエリで OCR の worker を選べるようにする(2 つ目の載せ方、`/api/status`)。偽の worker の試し
+    - 2 つ目は `keep` でも頼まれたときだけ起こし、使われなければ降ろす(プランの案のまま。利用側から試して問題なし)
+  - [x] Step 3(titan): GLM-OCR の worker(`models/ocr-glm/`)、`setup.sh --with-glm-ocr`、`lock.txt`。`README.md` のモデルの表
+    - 試しの窓口(3044)で測った: 1 枚 4.2 秒(中央値)、起こす 6〜7 秒、GPU 全体 +2.5 GB(読んでいるあいだ +4.2 GB)
+  - [x] Step 4(titan): 常駐の窓口を新しくし、結果の文書と仕様書を書く
+    - 利用者がアプリの側から試し、問題が無いことを確かめた(2026-11-30、利用者)
+
 - [-] 2026-11-29 OpenAI と同じ形の口を足すか決める(`/v1/audio/transcriptions`、`/v1/audio/speech`)
   - 派生元: local-ai-server を作る の「あとで」
   - 着手するときに決める(TBD): 要るか

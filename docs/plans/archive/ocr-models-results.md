@@ -7,19 +7,19 @@
 - spark-ai-lab の画像の調査(titan、2026-11-29)で、GLM-OCR はもう、作った画像 17 枚(縦書きの本のページ 3 枚を含む)を読んでいた。
   縦書きの 3 枚の CER は 0.010〜0.013(横書きと同じくらい)。下の Step 3 で、この窓口の worker を通しても同じだった。
 - **作った縦書きのページは読める。** 決めること 2(縦書きを読めなければ Qwen3-VL にする)は、作った画像では起きなかった。
-- 本物の本のページ(利用者の持っている本の画像)では、まだ試していない(TBD。画像が要る)。
+- 本物の本のページ(利用者の持っている本の画像)では試していない。試さずに閉じる(2026-11-30、利用者)。
 
 ## Step 3: 試しの窓口で測った(titan、2026-11-30)
 
 ### やり方
 
 - 試しの窓口を `LOCAL_AI_PORT=3044 LOCAL_AI_MODE=idle` で起こし(常駐の窓口 3041 は、そのまま動かした)、
-  [`tools/ocr_models_check.py`](../../tools/ocr_models_check.py) で、作った画像 17 枚を `?model=glm-ocr` と `?model=yomitoku` に 2 回ずつ通した。
+  [`tools/ocr_models_check.py`](../../../tools/ocr_models_check.py) で、作った画像 17 枚を `?model=glm-ocr` と `?model=yomitoku` に 2 回ずつ通した。
 - 画像と正解は、spark-ai-lab の画像の調査の `set1/`(titan の `~/.local/share/spark-ai-lab/image-ocr/set1/`。リポジトリの外)。
-- 環境: `venv-ocr-glm`(torch 2.11.0+cu128、transformers 5.24.1。全部の版は [`models/ocr-glm/lock.txt`](../../models/ocr-glm/lock.txt))。
+- 環境: `venv-ocr-glm`(torch 2.11.0+cu128、transformers 5.24.1。全部の版は [`models/ocr-glm/lock.txt`](../../../models/ocr-glm/lock.txt))。
 - CER は、返りの `text` から飾りを除き、`localai/textnorm.py` でそろえて、1 文字ずつ比べた(読む順も込み)。
-- GPU のメモリは、`nvidia-smi` の GPU 全体の値を 0.5 秒ごとに取ったもの([`work/ocr-models/gpu-samples.txt`](../../work/ocr-models/gpu-samples.txt))。始める前は 13,308 MiB(常駐の窓口の STT、TTS、OCR の worker と、Windows の側)。
-- 返った文字と数字: [`work/ocr-models/check.json`](../../work/ocr-models/check.json)、[`work/ocr-models/out/`](../../work/ocr-models/out/)。窓口のログ: [`work/ocr-models/server-3044.log`](../../work/ocr-models/server-3044.log)。
+- GPU のメモリは、`nvidia-smi` の GPU 全体の値を 0.5 秒ごとに取ったもの([`work/ocr-models/gpu-samples.txt`](../../../work/ocr-models/gpu-samples.txt))。始める前は 13,308 MiB(常駐の窓口の STT、TTS、OCR の worker と、Windows の側)。
+- 返った文字と数字: [`work/ocr-models/check.json`](../../../work/ocr-models/check.json)、[`work/ocr-models/out/`](../../../work/ocr-models/out/)。窓口のログ: [`work/ocr-models/server-3044.log`](../../../work/ocr-models/server-3044.log)。
 
 ### 正しさと速さ
 
@@ -45,6 +45,8 @@
 | YomiToku と両方を載せて読んだあとの最大 | 19,301 MiB(24,564 MiB に収まる) |
 | `off` にしたあと | 13,308 MiB(始める前と同じに戻った) |
 
-## Step 4: 常駐の窓口
+## Step 4: 常駐の窓口(titan、2026-11-30)
 
-TBD(常駐の窓口を起こし直して、新しいコードにするのは、利用者に聞いてから)。
+- 常駐の窓口(3041)を新しいコードで起こし直した(利用者に聞いてから)。GLM-OCR の環境は Step 3 で入れたものをそのまま使った。
+- 作ったチャットの画面(`scr-ja-chat`)を `?model=glm-ocr` で送り、`model: glm-ocr`、モデルの秒 2.85、打ち切りなしで、正しい文字が返った。
+- 利用者が、呼ぶアプリの側から試し、問題が無いことを確かめた(2026-11-30、利用者)。
