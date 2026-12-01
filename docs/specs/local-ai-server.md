@@ -8,7 +8,7 @@
 |---|---|
 | マシン | titan(Windows の WSL2、ネットワークは mirrored、RTX 3090 Ti 24GB) |
 | クローン | `~/local-ai-server`(systemd のユニットが `%h/local-ai-server` を指すので、この場所に置く) |
-| データ | `~/.local/share/local-ai-server/`: 鍵(`token`)、`venv-stt`、`venv-tts`、`venv-ocr`、重み(`hf/`)、手本の声(`voice/`) |
+| データ | `~/.local/share/local-ai-server/`: 鍵(`token`)、`venv-stt`、`venv-tts`、`venv-ocr`、`venv-ocr-glm`(入れたときだけ)、重み(`hf/`)、手本の声(`voice/`) |
 | 設定 | `~/local-ai-server/.env`(リポジトリに入れない)。`LOCAL_AI_HOSTS` は `127.0.0.1` と、titan の LAN の名前(ルータの DNS が答える名前。2026-11-28 から。名前は `.env` にだけ書く) |
 | 常駐 | ユーザーの systemd の `local-ai-server.service`(`systemd/install.sh` で入れる) |
 | ポート | 3041 |
@@ -69,6 +69,15 @@ spark-ai-lab の pc-audio-log(sx360 のアプリ)が、SSH で titan の `~/spar
 - 窓口を起こし直すと、つないでいたものは切れる。アプリは、間を空けて、ひとりでにつなぎ直す。
 - 窓口のコードを新しくするときは、先にこちらを起こし直してから、spark-ai-lab を `git pull` する(spark-ai-lab の中継が、新しい口を前提にすることがあるため)。
 
+### OCR の 2 つ目のモデル(GLM-OCR。2026-11-30 から)
+
+`POST /api/ocr?model=glm-ocr` で、YomiToku の代わりに GLM-OCR で読む。作りの違うモデルで読み比べて、YomiToku の読み違いを確かめるためのもの。決まりは `server.py` と `localai/ocr_glm.py` の頭、測った数字は [結果](../plans/ocr-models-results.md)。
+
+- 入れる: `./setup.sh --with-glm-ocr`(環境 `venv-ocr-glm` と重み)。一度入れれば、あとの `./setup.sh` は付けなくても入れ直す。入れたかは `/api/status` の `ocrModels`。
+- 外す: `venv-ocr-glm` を消す(`/api/ocr?model=glm-ocr` は 503 になる)。
+- 載せ方: `keep` のときも、頼まれたときに起こし(6〜7 秒)、`LOCAL_AI_IDLE_SECONDS` 秒使われなければ降ろす。載せているあいだ GPU のメモリを約 2.5 GB(読んでいるあいだ約 4.2 GB)使う。`off` で降ろす。
+- 読むのは YomiToku より遅い(1 枚 1〜12 秒)。同じ行を止まらずに出し続けたら、打ち切って `truncated` を返す。
+
 ### コードを新しくする
 
 ```bash
@@ -123,7 +132,8 @@ curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://<titan の LAN の名前>:3
 | SSH で titan に入れるのに、3041 だけ届かない | SSH の名前が Tailscale のアドレスを指していて LAN を通っていない、または Windows の側に 22 を許すルールがあるだけ(上の節) | `echo $SSH_CONNECTION` で、どのアドレスを通ったかを見る。3041 には上のルールを足す |
 | ログに `待ち受けられない: <LAN の名前>:3041` が続く | 名前が引けない(ルータの DNS に届かない)、または引いたアドレスがこのマシンに無い(起きた直後でネットワークがまだ無い) | 起きた直後なら待つ。`getent hosts <LAN の名前>` で引けるかを見る |
 | titan の LAN のアドレスが変わったあと、LAN から届かない | 名前は起きたときに 1 度だけ引くので、窓口は前のアドレスのまま | 起こし直す(`.env` は直さなくてよい) |
-| STT、TTS、OCR が 503 | `mode` が `off`、または worker を起こしている途中・起こせなかった | `/api/status` の `mode` と `workers` を見る。起こせないときはログの `[stt]` `[tts]` `[ocr]` を見る(GPU のメモリが足りないなど) |
+| STT、TTS、OCR が 503 | `mode` が `off`、または worker を起こしている途中・起こせなかった | `/api/status` の `mode` と `workers` を見る。起こせないときはログの `[stt]` `[tts]` `[ocr]` `[ocr-glm]` を見る(GPU のメモリが足りないなど) |
+| `/api/ocr?model=glm-ocr` だけ 503(「入っていない」) | `venv-ocr-glm` が無い | `./setup.sh --with-glm-ocr` |
 | pc-audio-log の文字が出ず、つなぎ直しを繰り返す | 窓口が止まっている、手で `off` にしている、または鍵が違う | `systemctl --user status local-ai-server` と `/api/status` の `mode` を見る。中継のわけは、アプリの画面(標準エラーの最後の行)に出る |
 | ゲームをしていないのに 503(「ゲーム中: …」) | ゲームの見張りが、ゲームでないもの(Steam のアプリなど)をゲームとみなしている | `/api/status` の `game.playing` を見て、除く(上の「ゲームを起こしたら、自動で降ろす」)。すぐ使うなら手で `keep` にする |
 

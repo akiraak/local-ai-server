@@ -2,7 +2,7 @@
 """local-ai-server の窓口。ローカルの AI モデル(いまは STT、TTS、画像から文字を起こす OCR)を、HTTP の API で出す。
 
 窓口は標準のライブラリだけで動く。GPU を使うのは、子のプロセスの worker(文字にする `models/stt/`、読み上げる `models/tts/`、
-流れてくる音を文字にする `models/live/`、画像から文字を起こす `models/ocr/`)。
+流れてくる音を文字にする `models/live/`、画像から文字を起こす `models/ocr/`(YomiToku)と `models/ocr-glm/`(GLM-OCR))。
 worker とは 1 行ずつの JSON でやり取りする(`localai/worker.py`)。設定は環境変数(`localai/config.py` の表)。
 
     python3 server.py                     # .env と環境変数のとおりに待ち受ける(既定 127.0.0.1:3041)
@@ -11,7 +11,7 @@ worker とは 1 行ずつの JSON でやり取りする(`localai/worker.py`)。�
 API(`/health` のほかは `Authorization: Bearer <鍵>` が要る):
 
 - `GET  /health`: 動いているか。`{"ok": true}`。鍵は要らない(中身は返さない)。
-- `GET  /api/status`: モデルの載せ方(`mode`)、`off` のわけ(`offReason`。手で降ろしたときは null)、待ち受けているアドレス、
+- `GET  /api/status`: モデルの載せ方(`mode`)、OCR のモデル(`ocrModels`。名前 → `{"worker", "installed", "onDemand", "default"}`。worker の様子は `workers` の同じ名前)、`off` のわけ(`offReason`。手で降ろしたときは null)、待ち受けているアドレス、
   worker の様子、流れてくる音の文字起こし(`live`。`{"connected": false}` か、`localai/listen.py` の `LiveSession.status`)、ゲームの見張り(`game`。`{"watch": false}` か、`localai/games.py` の `GameWatcher.status`)。
 - `POST /api/mode` `{"mode": "keep" | "idle" | "off"}`: モデルの載せ方を変える(起こし直すと `LOCAL_AI_MODE` に戻る)。
   `off` は、worker を終わらせて GPU のメモリを空け、頼みを断る(503)。ほかで GPU を使うとき(ゲームなど)に。
@@ -19,10 +19,15 @@ API(`/health` のほかは `Authorization: Bearer <鍵>` が要る):
   ゲームの見張り(`LOCAL_AI_GAME_WATCH`)が入っていると、ゲームが始まったら自動で `off` にし、終わったら戻す(`localai/games.py`)。
   `off` のあいだに断るときの 503 の文には、わけ(「ゲーム中: 名前」など)が入る。
 - `GET  /api/voices`: 読み上げの声の一覧と、既定の声。
-- `POST /api/ocr`: 本文が画像のファイルの中身(PNG、JPEG など。`OCR_MAX_BYTES` まで。HEIC は受けない)。画像から文字を起こす(YomiToku)。
-  `{"text", "markdown", "width", "height", "modelSeconds"}`。`text` は飾りの無い文字(段落は空の行で区切り、表の欄はタブ)、
-  `markdown` は見出しと表のある Markdown(Markdown の記号は、前に逆スラッシュを付けて逃がしてある)。中身の決まりは `localai/ocr.py` の頭。
-  画像が開けない、大きすぎる、空は 400。`off` のあいだと、worker を起こせないときは 503。1 度に 1 枚ずつ読む(ほかの頼みは待つ)。
+- `POST /api/ocr[?model=<名前>]`: 本文が画像のファイルの中身(PNG、JPEG など。`OCR_MAX_BYTES` まで。HEIC は受けない)。画像から文字を起こす。
+  `model` で読むモデルを選ぶ(`OCR_MODELS` の名前。`yomitoku`、`glm-ocr`)。付けなければ `yomitoku`。
+  `{"text", "markdown", "width", "height", "modelSeconds", "model", "truncated"}`。`text` は飾りの無い文字(段落は空の行で区切り、表の欄はタブ)、
+  `markdown` は見出しと表のある Markdown。`model` は読んだモデルの名前。`truncated` は、出す長さの上限か、同じ行の繰り返しで、
+  途中で打ち切ったか(GLM-OCR だけ。YomiToku はいつも false)。中身の決まりは、YomiToku が `localai/ocr.py`、GLM-OCR が `localai/ocr_glm.py` の頭。
+  知らない名前、知らないクエリ、画像が開けない、大きすぎる、空は 400。`off` のあいだ、入れていないモデル(環境が無い)、worker を起こせないときは 503。
+  モデルごとに 1 度に 1 枚ずつ読む(ほかの頼みは待つ)。
+  載せ方: `yomitoku` は `mode` に従う。`glm-ocr` はたまにしか使わないので、`keep` のときも、頼まれたときに起こし、
+  `LOCAL_AI_IDLE_SECONDS` 秒使われなければ降ろす(`on_demand`)。`off` では、どれも降ろして断る。
 - 声の口(`/api/voice`、`/api/warmup`、`/api/transcribe`、`/api/speak`、`/api/speak-stream`): `localai/voicehttp.py` の頭。
 - `GET  /api/listen`(WebSocket): 流れてくる音を、その場で文字にする。送るもの、返るものは `localai/listen.py` の頭。
   クエリで worker の数字を変えられる(`LIVE_OPTIONS` の名前。例: `?lang=ja&partial-langs=en,ja`)。
@@ -46,6 +51,7 @@ import re
 import socketserver
 import urllib.parse
 from http.server import ThreadingHTTPServer
+from dataclasses import dataclass
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -63,8 +69,26 @@ RETRY_MAX = 600.0
 BIND_RETRY = 30.0
 #: `/api/ocr` で受ける画像の大きさの上限(バイト)。iPhone の写真は数 MB。
 OCR_MAX_BYTES = 20_000_000
-#: OCR の返事を待つ長さ(秒)。titan で 1 枚 0.2〜1.6 秒。
-OCR_TIMEOUT = 120
+
+
+@dataclass(frozen=True)
+class OcrModel:
+    """`/api/ocr` で選べるモデル。worker は `models/<worker>/run.sh`、Python の環境は `<DATA_DIR>/venv-<worker>`。"""
+
+    name: str
+    worker: str
+    #: 返事を待つ長さ(秒)。
+    timeout: float
+    #: `keep` のときも、頼まれたときに起こし、使われなければ降ろすか。
+    on_demand: bool = False
+
+
+#: `/api/ocr` で選べるモデル。始めのものが既定。
+#: YomiToku は titan で 1 枚 0.2〜1.6 秒。GLM-OCR は 1 枚 2〜33 秒(字が多いほど長い。出す長さの上限まで出しても収まる長さにする)。
+OCR_MODELS = (
+    OcrModel("yomitoku", "ocr", 120),
+    OcrModel("glm-ocr", "ocr-glm", 600, on_demand=True),
+)
 #: `/api/listen` のクエリで変えられる、live の worker の数字(名前は `models/live/worker.py` の引数と同じ。中身はそちらの説明)。
 LIVE_OPTIONS = ("lang", "idle-flush", "partial-every", "partial-pause", "partial-langs", "partial-min-prob")
 
@@ -94,6 +118,8 @@ class ModelWorker(worker.Worker):
     disabled = False
     #: 降ろしてあるわけ(ゲームの見張りが降ろしたときなど)。断る文に入れる。
     off_reason: str | None = None
+    #: `keep` のときも、頼まれたときに起こし、使われなければ降ろすか(`OcrModel.on_demand`)。
+    on_demand = False
 
     def _ensure(self) -> None:
         if self.disabled and (self.proc is None or self.proc.poll() is not None):
@@ -122,7 +148,7 @@ class App(voice.Voice):
     log = staticmethod(log)
 
     def __init__(self, config: configmod.Config, stt_argv: list[str] | None = None, tts_argv: list[str] | None = None,
-                 live_argv: list[str] | None = None, ocr_argv: list[str] | None = None):
+                 live_argv: list[str] | None = None, ocr_argvs: dict[str, list[str]] | None = None):
         self.config = config
         self.live_argv = live_argv or [str(HERE / "models" / "live" / "run.sh"), "--model", config.stt_model]
         self.live: listen.LiveSession | None = None  # いまの、流れてくる音の文字起こしのつなぎ
@@ -133,7 +159,14 @@ class App(voice.Voice):
         stt = ModelWorker("stt", stt_argv or [str(HERE / "models" / "stt" / "run.sh"), "--model", config.stt_model], config.idle_seconds, log=log, ready_timeout=READY_TIMEOUT)
         tts = ModelWorker("tts", tts_argv or [str(HERE / "models" / "tts" / "run.sh"), "--voice", config.voice], config.idle_seconds, log=log, ready_timeout=READY_TIMEOUT)
         self.init_voice(stt, tts)
-        self.ocr = ModelWorker("ocr", ocr_argv or [str(HERE / "models" / "ocr" / "run.sh")], config.idle_seconds, log=log, ready_timeout=READY_TIMEOUT)
+        self.ocr_models = {m.name: m for m in OCR_MODELS}
+        self.ocrs: dict[str, ModelWorker] = {}  # モデルの名前 → worker
+        for m in OCR_MODELS:
+            argv = (ocr_argvs or {}).get(m.name) or [str(HERE / "models" / m.worker / "run.sh")]
+            w = ModelWorker(m.worker, argv, config.idle_seconds, log=log, ready_timeout=READY_TIMEOUT)
+            w.on_demand = m.on_demand
+            self.ocrs[m.name] = w
+        self.ocr = self.ocrs[OCR_MODELS[0].name]  # 既定のモデルの worker
         self.game: games.GameWatcher | None = None  # ゲームの見張り(入れていなければ None。main が入れる)
         self.off_reason: str | None = None
         self.mode = ""
@@ -152,7 +185,7 @@ class App(voice.Voice):
             for w in self.model_workers():
                 w.disabled = mode == "off"
                 w.off_reason = self.off_reason
-                w.idle_seconds = math.inf if mode == "keep" else self.config.idle_seconds
+                w.idle_seconds = math.inf if mode == "keep" and not w.on_demand else self.config.idle_seconds
             self.retry.clear()
             if old != mode:
                 log(f"モデルの載せ方: {old or '(はじめ)'} → {mode}" + (f"({reason})" if reason else ""))
@@ -163,20 +196,44 @@ class App(voice.Voice):
         if refused:
             self.stop_live(refused)
         if mode == "keep" and start:
-            for w in self.model_workers():
+            for w in self.kept_workers():
                 threading.Thread(target=w.warmup, daemon=True).start()
 
     def model_workers(self) -> tuple[ModelWorker, ...]:
         """載せ方(mode)に従う worker。live の worker は、つなぎごとに起こすので入らない。"""
-        return (self.stt, self.tts, self.ocr)
+        return (self.stt, self.tts, *self.ocrs.values())
+
+    def kept_workers(self) -> tuple[ModelWorker, ...]:
+        """`keep` のときに、起こして載せておく worker(`on_demand` でないもの)。"""
+        return tuple(w for w in self.model_workers() if not w.on_demand)
 
     # ---- 画像から文字を起こす ----
 
-    def read_image(self, image: bytes) -> dict:
-        row = self.ocr.request({"image": base64.b64encode(image).decode("ascii")}, timeout=OCR_TIMEOUT)
-        log(f"画像を読んだ: {row.get('width')}×{row.get('height')} を {row.get('model_seconds')} 秒、{len(row.get('text') or '')} 文字")
+    def ocr_installed(self, model: OcrModel) -> bool:
+        """そのモデルの Python の環境があるか(`setup.sh` で作ったか)。"""
+        return (self.config.data_dir / f"venv-{model.worker}" / "bin" / "python").exists()
+
+    def ocr_model(self, query: str) -> OcrModel:
+        """`/api/ocr` のクエリから、読むモデルを選ぶ。知らない名前は `ValueError`。"""
+        name = OCR_MODELS[0].name
+        for key, values in urllib.parse.parse_qs(query, keep_blank_values=True).items():
+            if key != "model":
+                raise ValueError(f"知らない名前: {key}(model だけ)")
+            name = values[-1]
+        if name not in self.ocr_models:
+            raise ValueError(f"知らないモデル: {name!r}({', '.join(self.ocr_models)} のどれか)")
+        return self.ocr_models[name]
+
+    def read_image(self, image: bytes, model: OcrModel | None = None) -> dict:
+        """画像を読む。worker が読めなかったら `ValueError`、入れていない、起こせない、降ろしてあるは `RuntimeError`。"""
+        model = model or OCR_MODELS[0]
+        if not self.ocr_installed(model):
+            raise RuntimeError(f"{model.name} は入っていない(環境が無い: venv-{model.worker})。setup.sh で入れる")
+        row = self.ocrs[model.name].request({"image": base64.b64encode(image).decode("ascii")}, timeout=model.timeout)
+        cut = "、打ち切った" if row.get("truncated") else ""
+        log(f"画像を読んだ({model.name}): {row.get('width')}×{row.get('height')} を {row.get('model_seconds')} 秒、{len(row.get('text') or '')} 文字{cut}")
         return {"text": row.get("text", ""), "markdown": row.get("markdown", ""), "width": row.get("width"), "height": row.get("height"),
-                "modelSeconds": row.get("model_seconds")}
+                "modelSeconds": row.get("model_seconds"), "model": model.name, "truncated": bool(row.get("truncated"))}
 
     # ---- 流れてくる音の文字起こし ----
 
@@ -223,9 +280,10 @@ class App(voice.Voice):
         """`keep` のとき、止まっている worker(はじめ、落ちたあと)を起こす。起こせなければ、間を空けて試し直す。"""
         while True:
             if self.mode == "keep":
-                for w in self.model_workers():
+                for w in self.kept_workers():
                     self._keep_up(w)
-            self.ocr.stop_if_idle()  # 声の worker は voice.Voice._reap が降ろす
+            for w in self.ocrs.values():  # 声の worker は voice.Voice._reap が降ろす
+                w.stop_if_idle()
             time.sleep(MAINTAIN_INTERVAL)
 
     def _keep_up(self, w: ModelWorker) -> None:
@@ -256,7 +314,9 @@ class App(voice.Voice):
             "idleSeconds": self.config.idle_seconds,
             "hosts": dict(self.hosts),
             "port": self.config.port,
-            "workers": dict(self.voice_status(), ocr=self.ocr.status()),
+            "workers": dict(self.voice_status(), **{self.ocrs[m.name].name: self.ocrs[m.name].status() for m in OCR_MODELS}),
+            "ocrModels": {m.name: {"worker": m.worker, "installed": self.ocr_installed(m), "onDemand": m.on_demand, "default": m is OCR_MODELS[0]}
+                          for m in OCR_MODELS},
             "live": self.live.status() if self.live else {"connected": False},
         }
 
@@ -307,18 +367,19 @@ def make_handler(app: App, token: str):
                 self.reply(200, app.status())
                 return
             if path == "/api/ocr":
-                self.ocr()
+                self.ocr(query)
                 return
             if self.voice_post(path, query):
                 return
             self.reply(404, {"error": "無い"})
 
-        def ocr(self) -> None:
+        def ocr(self, query: str) -> None:
             try:
                 image = self.body(OCR_MAX_BYTES)
+                model = app.ocr_model(query)
                 if not image:
                     raise ValueError("画像が空")
-                self.reply(200, app.read_image(image))
+                self.reply(200, app.read_image(image, model))
             except ValueError as e:
                 self.reply(400, {"error": str(e)})
             except (RuntimeError, OSError) as e:

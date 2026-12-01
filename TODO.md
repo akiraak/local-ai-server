@@ -4,7 +4,11 @@
   - 利用者の案: 「local-ai-server での文字起こし時に AI モデルを指定できるようにして、今後のチェックにも使えるようにしておく」
   - 使い道: 呼ぶアプリの側で、YomiToku の読み違いを、作りの違うモデルで読み比べて確かめる
   - 決定(2026-11-30、利用者): 形はプランのとおり(`POST /api/ocr?model=<名前>`、既定は YomiToku のまま、2 つ目は GLM-OCR を別の worker で)
-  - [ ] Step 1(titan): GLM-OCR を縦書きのページと作った画像で試し、読めるか、秒、GPU のメモリを見る。利用者が決める(2 つ目は `keep` でも使わなければ降ろすか、縦書きを読めなければどうするか)
-  - [ ] Step 2: 窓口で、`model` のクエリで OCR の worker を選べるようにする(2 つ目の載せ方、`/api/status`)。偽の worker の試し
-  - [ ] Step 3(titan): GLM-OCR の worker(`models/ocr-glm/`)、`setup.sh`、`lock.txt`。`README.md` のモデルの表
+  - [~] Step 1(titan): GLM-OCR を縦書きのページと作った画像で試し、読めるか、秒、GPU のメモリを見る。利用者が決める(2 つ目は `keep` でも使わなければ降ろすか、縦書きを読めなければどうするか)
+    - 作った縦書きのページは読めた(CER 0.009〜0.016。[結果](docs/plans/ocr-models-results.md))。2 つ目は案のとおり、`keep` でも使わなければ降ろす形で作った
+    - 残り: 本物の本のページで試す(利用者の画像が要る)。決めること 1 の利用者の返事
+  - [x] Step 2: 窓口で、`model` のクエリで OCR の worker を選べるようにする(2 つ目の載せ方、`/api/status`)。偽の worker の試し
+  - [x] Step 3(titan): GLM-OCR の worker(`models/ocr-glm/`)、`setup.sh`、`lock.txt`。`README.md` のモデルの表
+    - 試しの窓口(3044)で測った: 1 枚 4.2 秒(中央値)、起こす 6〜7 秒、GPU 全体 +2.5 GB(読んでいるあいだ +4.2 GB)
   - [ ] Step 4(titan): 常駐のサーバで測って、結果の文書と仕様書を書く
+    - 仕様書は書いた。常駐の窓口を起こし直して新しくするのは、利用者に聞いてから

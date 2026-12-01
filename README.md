@@ -15,6 +15,7 @@ titan で常駐させている。運用の手順は [docs/specs/local-ai-server.
 | TTS | [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS)-12Hz-1.7B-Base(手本の声をまねる) | Apache-2.0 | Hugging Face [`Qwen/Qwen3-TTS-12Hz-1.7B-Base`](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base) |
 | TTS の作る輪 | [faster-qwen3-tts](https://github.com/andimarafioti/faster-qwen3-tts)(同じ重みのまま、CUDA Graphs で速くしたもの) | MIT | PyPI [`faster-qwen3-tts`](https://pypi.org/project/faster-qwen3-tts/) |
 | OCR | [YomiToku](https://github.com/kotaro-kinoshita/yomitoku) 0.16.3(文字を見つける、読む、レイアウト、表、ゆがみ直しの 5 つの部品。量子化なし) | CC BY-NC-SA 4.0(非商用。商用にしないので使う。2026-11-29、利用者) | PyPI [`yomitoku`](https://pypi.org/project/yomitoku/)、重みは Hugging Face [`KotaroKinoshita/yomitoku-*`](https://huggingface.co/KotaroKinoshita) |
+| OCR(2 つ目。`?model=glm-ocr`) | GLM-OCR 0.9B(transformers、bf16。量子化なし。配置を見分ける部品は使わない) | MIT | Hugging Face [`zai-org/GLM-OCR`](https://huggingface.co/zai-org/GLM-OCR)(`./setup.sh --with-glm-ocr` で入れたときだけ) |
 
 モデルの重み、手本の声の音、鍵は、リポジトリに入れない(置き場所は下の「設定」)。
 
@@ -25,14 +26,16 @@ titan で常駐させている。運用の手順は [docs/specs/local-ai-server.
                                        ├─ 子のプロセス: models/stt/run.sh → worker.py(GPU、venv-stt)
                                        ├─ 子のプロセス: models/tts/run.sh → worker.py(GPU、venv-tts)
                                        ├─ 子のプロセス: models/live/run.sh → worker.py(GPU、venv-stt。/api/listen のつなぎのあいだだけ)
-                                       └─ 子のプロセス: models/ocr/run.sh → worker.py(GPU、venv-ocr)
+                                       ├─ 子のプロセス: models/ocr/run.sh → worker.py(GPU、venv-ocr。YomiToku)
+                                       └─ 子のプロセス: models/ocr-glm/run.sh → worker.py(GPU、venv-ocr-glm。GLM-OCR。頼まれたときだけ)
 ```
 
 - 窓口と worker は、標準入出力で 1 行ずつの JSON をやり取りする。worker はポートを開けない。音も文字も残さない。
 - STT、TTS、OCR は、別のプロセスと別の Python の環境で動く(faster-whisper、torch、yomitoku の組み合わせがぶつからないように)。
 - worker が落ちても、窓口は残り、起こし直す。
 - 1 つの worker は、1 度に 1 件ずつ処理する。STT、TTS、OCR は同時に動ける。
-- OCR の worker も、STT と TTS と同じく `mode` に従う。声の口(`/api/warmup`、GPU を起こしておく計算)は、OCR の worker を起こさない。頼みが 5 秒来なければ、PyTorch が取っておいた GPU のメモリを返す(GPU を分け合うので。使う量は [結果](docs/plans/archive/image-ocr-results.md))。
+- OCR は、モデルごとに worker と Python の環境を分ける。`POST /api/ocr?model=<名前>` で選び、付けなければ YomiToku。2 つ目の GLM-OCR は、作りの違うモデルで読み比べて、YomiToku の読み違いを確かめるためのもの(2026-11-30、利用者)。たまにしか使わないので、`keep` のときも頼まれたときに起こし、使われなければ降ろす。入れるかは選べる(`./setup.sh --with-glm-ocr`。入れていなければ 503)。
+- YomiToku の worker は、STT と TTS と同じく `mode` に従う。声の口(`/api/warmup`、GPU を起こしておく計算)は、OCR の worker を起こさない。頼みが 5 秒来なければ、PyTorch が取っておいた GPU のメモリを返す(GPU を分け合うので。使う量は [結果](docs/plans/archive/image-ocr-results.md))。
 - 流れてくる音の文字起こし(`/api/listen`)は、WebSocket のつなぎ 1 つにつき、live の worker を 1 つ起こす。録った音を文字にする worker(`/api/transcribe`)とは分けてある(押して話す頼みと、流し続ける文字起こしが、互いを待たないように)。live の worker は、STT と同じ部品の版なので、`venv-stt` を使う(自分の `lock.txt` は持たない)。
 - ゲームの見張りが `off` にしても、流れてくる音の文字起こしは続ける(止めると、つないでいるアプリが音を捨てるので。2026-11-29、利用者)。手で `off` にしたときは止める。
 
@@ -84,10 +87,10 @@ curl -s -H "Authorization: Bearer $TOKEN" -d '{"mode": "off"}' http://127.0.0.1:
 | 口 | 何をするか |
 |---|---|
 | `GET /health` | 動いているか(鍵は要らない) |
-| `GET /api/status` | mode、待ち受けているアドレス、worker の様子、文字起こしのつなぎ |
+| `GET /api/status` | mode、待ち受けているアドレス、worker の様子、OCR のモデル、文字起こしのつなぎ |
 | `POST /api/mode` | モデルの載せ方を変える |
 | `GET /api/voices` | 読み上げの声の一覧 |
-| `POST /api/ocr` | 画像(PNG、JPEG)から文字を起こす(飾りの無い文字と Markdown) |
+| `POST /api/ocr` | 画像(PNG、JPEG)から文字を起こす(飾りの無い文字と Markdown)。`?model=` で読むモデルを選ぶ |
 | `GET /api/voice` | worker の様子 |
 | `POST /api/warmup` | worker を先に起こし、しばらく GPU を省電力に落とさない |
 | `POST /api/transcribe` | 録った音を文字にする |
@@ -100,6 +103,7 @@ TOKEN=$(cat ~/.local/share/local-ai-server/token)
 curl -s -H "Authorization: Bearer $TOKEN" --data-binary @voice.m4a "http://127.0.0.1:3041/api/transcribe?lang=ja"
 curl -s -H "Authorization: Bearer $TOKEN" -d '{"text": "こんにちは。"}' http://127.0.0.1:3041/api/speak -o hello.wav
 curl -s -H "Authorization: Bearer $TOKEN" --data-binary @page.png http://127.0.0.1:3041/api/ocr
+curl -s -H "Authorization: Bearer $TOKEN" --data-binary @page.png "http://127.0.0.1:3041/api/ocr?model=glm-ocr"
 ```
 
 ## 守り

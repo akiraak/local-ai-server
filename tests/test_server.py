@@ -50,8 +50,9 @@ FAKE_WORKER = textwrap.dedent('''
             if data == b"broken":
                 print(json.dumps({"type": "error", "id": req["id"], "message": "画像として開けない"}), flush=True)
             else:
+                # 「long」は、打ち切った(GLM-OCR の worker の truncated)
                 print(json.dumps({"type": "text", "id": req["id"], "text": f"{len(data)} バイトの画像", "markdown": "\\# 見出し",
-                                  "width": 4, "height": 3, "model_seconds": 0.2}), flush=True)
+                                  "width": 4, "height": 3, "model_seconds": 0.2, "truncated": data == b"long"}), flush=True)
         elif "audio" in req:
             n = len(base64.b64decode(req["audio"]))
             print(json.dumps({"type": "text", "id": req["id"], "text": f"{n} バイト", "lang": "ja", "audio_seconds": 1.0, "model_seconds": 0.1, "segments": 1}), flush=True)
@@ -128,9 +129,13 @@ class ServerTest(unittest.TestCase):
         voices.write_text(json.dumps({"a": {"name": "声 A", "refs": {"ja": {}, "en": {}}}, "b": {"refs": {"ja": {}}}}))
         self.config = configmod.Config(hosts=["127.0.0.1"], port=free_port(), data_dir=Path(self.tmp.name), mode=self.mode, idle_seconds=600, voices=voices, voice="a")
         argv = [sys.executable, str(script)]
+        for m in server.OCR_MODELS:  # OCR のモデルは、環境があれば入っているとみなす
+            python = Path(self.tmp.name) / f"venv-{m.worker}" / "bin" / "python"
+            python.parent.mkdir(parents=True)
+            python.touch()
         server.log = lambda text: None
         server.App.log = staticmethod(lambda text: None)
-        self.app = server.App(self.config, stt_argv=argv, tts_argv=argv, ocr_argv=argv)
+        self.app = server.App(self.config, stt_argv=argv, tts_argv=argv, ocr_argvs={m.name: argv for m in server.OCR_MODELS})
         for w in self.app.model_workers():
             w.log = lambda text: None
         self.listener = server.Listener(self.app, server.make_handler(self.app, "kagi"))
@@ -261,7 +266,8 @@ class Ocr(ServerTest):
     def test_reads_image(self):
         status, data = self.call("POST", "/api/ocr", b"\x89PNG1234")
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(data), {"text": "8 バイトの画像", "markdown": "\\# 見出し", "width": 4, "height": 3, "modelSeconds": 0.2})
+        self.assertEqual(json.loads(data), {"text": "8 バイトの画像", "markdown": "\\# 見出し", "width": 4, "height": 3, "modelSeconds": 0.2,
+                                            "model": "yomitoku", "truncated": False})
         self.assertEqual(json.loads(self.call("GET", "/api/status")[1])["workers"]["ocr"]["state"], "ready")
         self.assertEqual(self.app.stt.status()["state"], "stopped")  # 声の worker は起こさない
 
@@ -288,6 +294,60 @@ class Ocr(ServerTest):
         self.assertEqual(self.app.ocr.status()["state"], "stopped")
         self.post_json("/api/mode", {"mode": "keep"})
         self.assertTrue(wait_for(lambda: self.app.ocr.status()["state"] == "ready"))
+
+
+
+class OcrModels(ServerTest):
+    """`/api/ocr?model=` で、OCR の worker を選ぶ。"""
+
+    def status(self) -> dict:
+        return json.loads(self.call("GET", "/api/status")[1])
+
+    def test_default_and_second_model(self):
+        self.assertEqual(json.loads(self.call("POST", "/api/ocr", b"12")[1])["model"], "yomitoku")
+        self.assertEqual(json.loads(self.call("POST", "/api/ocr?model=yomitoku", b"12")[1])["model"], "yomitoku")
+        self.assertEqual(self.status()["workers"]["ocr-glm"]["state"], "stopped")  # 既定では 2 つ目を起こさない
+        status, data = self.call("POST", "/api/ocr?model=glm-ocr", b"long")
+        self.assertEqual(status, 200)
+        body = json.loads(data)
+        self.assertEqual((body["model"], body["truncated"], body["text"]), ("glm-ocr", True, "4 バイトの画像"))
+        workers = self.status()["workers"]
+        self.assertEqual((workers["ocr"]["state"], workers["ocr-glm"]["state"]), ("ready", "ready"))
+
+    def test_rejects_unknown_and_missing(self):
+        status, data = self.call("POST", "/api/ocr?model=tesseract", b"1")
+        self.assertEqual(status, 400)
+        self.assertIn("yomitoku, glm-ocr", json.loads(data)["error"])
+        self.assertEqual(self.call("POST", "/api/ocr?lang=ja", b"1")[0], 400)
+        (Path(self.tmp.name) / "venv-ocr-glm" / "bin" / "python").unlink()
+        status, data = self.call("POST", "/api/ocr?model=glm-ocr", b"1")
+        self.assertEqual(status, 503)
+        self.assertIn("入っていない", json.loads(data)["error"])
+        self.assertEqual(self.app.ocrs["glm-ocr"].status()["state"], "stopped")  # 起こしに行かない
+        models = self.status()["ocrModels"]
+        self.assertEqual(models["glm-ocr"], {"worker": "ocr-glm", "installed": False, "onDemand": True, "default": False})
+        self.assertEqual(models["yomitoku"], {"worker": "ocr", "installed": True, "onDemand": False, "default": True})
+
+    def test_keep_does_not_hold_second_model(self):
+        self.post_json("/api/mode", {"mode": "keep"})
+        self.assertTrue(wait_for(lambda: self.app.ocr.status()["state"] == "ready"))
+        glm = self.app.ocrs["glm-ocr"]
+        self.assertEqual(glm.status()["state"], "stopped")  # keep でも起こさない
+        self.assertEqual((self.app.ocr.idle_seconds, glm.idle_seconds), (float("inf"), self.config.idle_seconds))
+        self.assertEqual(self.call("POST", "/api/ocr?model=glm-ocr", b"1")[0], 200)
+        glm.idle_seconds = self.app.ocr.idle_seconds = 0  # 使われなくなった
+        time.sleep(0.05)
+        glm.stop_if_idle()
+        self.assertNotIn(glm, self.app.kept_workers())
+        self.assertEqual(glm.status()["state"], "stopped")
+
+    def test_off_stops_and_refuses_second_model(self):
+        self.assertEqual(self.call("POST", "/api/ocr?model=glm-ocr", b"1")[0], 200)
+        body = self.post_json("/api/mode", {"mode": "off"})[1]
+        self.assertEqual(body["workers"]["ocr-glm"]["state"], "stopped")
+        status, data = self.call("POST", "/api/ocr?model=glm-ocr", b"1")
+        self.assertEqual(status, 503)
+        self.assertIn("off", json.loads(data)["error"])
 
 
 class Warmup(ServerTest):
@@ -404,7 +464,7 @@ class Listening(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             config = configmod.Config(hosts=["127.0.0.1", "192.0.2.123"], port=free_port(), data_dir=Path(tmp), mode="idle", voices=Path(tmp) / "v.json")
             server.log = lambda text: None
-            app = server.App(config, stt_argv=["true"], tts_argv=["true"], ocr_argv=["true"])
+            app = server.App(config, stt_argv=["true"], tts_argv=["true"], ocr_argvs={"yomitoku": ["true"]})
             listener = server.Listener(app, server.make_handler(app, "kagi"))
             try:
                 listener.try_bind()
