@@ -10,7 +10,7 @@
 - サーバ → アプリ: テキストのメッセージ = worker の標準出力の 1 行(JSON。`ready`、`segment`、`partial`、`end`。形は
   `models/live/worker.py` の頭)。worker が用意できずに終わったときは、`{"type": "error", "message": ...}` を送る。
 - アプリが `end` を送らずにつなぎを閉じたら(WebSocket の決まりで、閉じたあとは送れないので)、worker をすぐ終わらせる。
-- サーバから止める(`stop`。手で `off` にした、新しいつなぎが来た)ときは、`{"type": "error", "message": わけ}` を送り、worker を終わらせて閉じる。
+- サーバから止める(`stop`。手で `off` にした、など)ときは、`{"type": "error", "message": わけ}` を送り、worker を終わらせて閉じる。
 """
 
 from __future__ import annotations
@@ -31,8 +31,9 @@ CLOSE_WAIT = 5.0
 
 
 class LiveSession:
-    def __init__(self, conn: websocket.Connection, argv: list[str], log=print, sock: socket.socket | None = None):
+    def __init__(self, conn: websocket.Connection, argv: list[str], log=print, sock: socket.socket | None = None, peer: str | None = None):
         self.conn = conn
+        self.peer = peer  # 相手のアドレス(様子とログで、どこのつなぎか分かるように)
         self.sock = sock
         self.argv = argv
         self.log = log
@@ -44,8 +45,8 @@ class LiveSession:
         self.bytes_in = 0
 
     def status(self) -> dict:
-        return {"connected": True, "since": self.started, "ready": self.ready, "pid": self.proc.pid if self.proc else None,
-                "audioSeconds": round(self.bytes_in / 32000, 1)}
+        return {"since": self.started, "ready": self.ready, "pid": self.proc.pid if self.proc else None,
+                "audioSeconds": round(self.bytes_in / 32000, 1), "peer": self.peer}
 
     def _forward(self) -> None:
         """worker の標準出力の行を、テキストのメッセージで送る。worker が終わったら、閉じる。"""
@@ -103,7 +104,7 @@ class LiveSession:
 
     def run(self) -> None:
         """つなぎが終わるまで動く(呼んだスレッドで)。"""
-        if self.stopped is not None:  # 起こす前に止められた(すぐ次のつなぎが来た、など)
+        if self.stopped is not None:  # 起こす前に止められた(受けた直後に off にされた、など)
             self.conn.close(1001, "stopped")
             return
         self.proc = subprocess.Popen(self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

@@ -64,8 +64,9 @@ titan では、窓口がゲームを見張っている(`.env` の `LOCAL_AI_GAME
 
 spark-ai-lab の pc-audio-log(sx360 のアプリ)が、SSH で titan の `~/spark-ai-lab/apps/pc-audio-log/worker/run.sh` を起こす。`run.sh` は中継(`live_relay.py`)で、音をこの窓口の `/api/listen`(WebSocket)に流す。窓口は、つなぎ 1 つにつき live の worker(`models/live/`)を 1 つ起こす。決まりは `localai/listen.py` と `server.py` の頭、titan で確かめた結果は [結果](../plans/archive/live-transcribe-results.md)。
 
-- いまつながっているか: `/api/status` の `live`(`connected`、`ready`、`audioSeconds`)。ログには「文字起こしのつなぎ: 始まり」「終わり(音 N 秒)」が出る。
-- ゲームの見張りが `off` にしても、文字起こしは続ける(STT、TTS、OCR だけ降ろす)。手で `off` にしたときは、つないでいるものを閉じ、新しいつなぎを断る。アプリは、つながらないあいだの音を捨てるので、手で `off` にしているあいだは、PC の音の記録も止まる。
+- いくつもの PC から同時につなげる(2026-12-01 から。sx360 と spark の pc-audio-log)。上限は `LOCAL_AI_LIVE_MAX` 本(既定 4)。GPU は 1 枚をゲームなどと分け合うので、つなぎ 1 本で約 1.3 GB 使うのに合わせて上限を置いた。上限を超えたつなぎは 503 で断る(アプリは、間を空けてつなぎ直す)。
+- いまつながっているか: `/api/status` の `live`(`count` と、1 本ずつの `sessions`。どこからか(`peer`)、`ready`、`audioSeconds`)。ログには「文字起こしのつなぎ: 始まり(アドレス、N 本目)」「終わり(アドレス、音 N 秒、残り N 本)」が出る。
+- ゲームの見張りが `off` にしても、文字起こしは続ける(STT、TTS、OCR だけ降ろす)。手で `off` にしたときは、つないでいるものを全部閉じ、新しいつなぎを断る。アプリは、つながらないあいだの音を捨てるので、手で `off` にしているあいだは、PC の音の記録も止まる。
 - 窓口を起こし直すと、つないでいたものは切れる。アプリは、間を空けて、ひとりでにつなぎ直す。
 - 窓口のコードを新しくするときは、先にこちらを起こし直してから、spark-ai-lab を `git pull` する(spark-ai-lab の中継が、新しい口を前提にすることがあるため)。
 

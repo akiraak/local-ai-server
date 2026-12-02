@@ -16,6 +16,7 @@
 | `LOCAL_AI_VOICES` | `models/tts/voices.json` | 声の一覧 |
 | `LOCAL_AI_VOICE` | `girl-ja-s2` | 既定の声(声の一覧の名前) |
 | `LOCAL_AI_VOICE_DIR` | `<DATA_DIR>/voice` | 手本の声の音の置き場所 |
+| `LOCAL_AI_LIVE_MAX` | `4` | 流れてくる音の文字起こし(`/api/listen`)の、同時のつなぎの上限。つなぎ 1 本につき worker を 1 つ起こし、GPU のメモリを約 1.3 GB 使う |
 | `LOCAL_AI_GAME_WATCH` | `0` | `1` で、ゲームを見張り、ゲーム中はモデルを降ろす(`localai/games.py`。WSL の中から Windows のコマンドを呼ぶ) |
 | `LOCAL_AI_GAME_KEEP_LIVE` | `1` | ゲーム中も、流れてくる音の文字起こし(`/api/listen`)を続けるか。`0` で、ゲーム中は止めて断る(手で `off` にしたときは、いつも止める) |
 | `LOCAL_AI_GAME_STEAM` | `1` | 見張るとき、Steam のゲーム(`RunningAppID`)を見るか |
@@ -68,6 +69,7 @@ class Config:
     stt_model: str = "whisper-large-v3-turbo"
     voices: Path = REPO / "models" / "tts" / "voices.json"
     voice: str = "girl-ja-s2"
+    live_max: int = 4
     game_watch: bool = False
     game_keep_live: bool = True
     game_steam: bool = True
@@ -93,6 +95,7 @@ class Config:
             stt_model=env.get("LOCAL_AI_STT_MODEL") or "whisper-large-v3-turbo",
             voices=Path(env.get("LOCAL_AI_VOICES") or REPO / "models" / "tts" / "voices.json").expanduser(),
             voice=env.get("LOCAL_AI_VOICE") or "girl-ja-s2",
+            live_max=max(1, int(env.get("LOCAL_AI_LIVE_MAX") or 4)),
             game_watch=flag(env.get("LOCAL_AI_GAME_WATCH"), False),
             game_keep_live=flag(env.get("LOCAL_AI_GAME_KEEP_LIVE"), True),
             game_steam=flag(env.get("LOCAL_AI_GAME_STEAM"), True),

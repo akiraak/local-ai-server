@@ -114,13 +114,14 @@ class Frames(unittest.TestCase):
 
 class ListenTest(unittest.TestCase):
     game_keep_live = True
+    live_max = 2
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         script = Path(self.tmp.name) / "fake_live.py"
         script.write_text(FAKE_LIVE)
         self.config = configmod.Config(hosts=["127.0.0.1"], port=free_port(), data_dir=Path(self.tmp.name), mode="idle",
-                                       game_keep_live=self.game_keep_live)
+                                       game_keep_live=self.game_keep_live, live_max=self.live_max)
         self.logs: list[str] = []
         server.log = lambda text: None
         server.App.log = staticmethod(self.logs.append)
@@ -198,31 +199,57 @@ class Listen(ListenTest):
     def test_client_close_without_end_stops_worker(self):
         conn = self.connect()
         self.next_row(conn)
-        pid = self.app.status()["live"]["pid"]
+        pid = self.app.status()["live"]["sessions"][0]["pid"]
         conn.close()
         self.assertTrue(wait_for(lambda: not self.app.status()["live"]["connected"]))
         self.assertTrue(wait_for(lambda: not _alive(pid)))
 
-    def test_second_connection_replaces_first(self):
+    def test_two_connections_run_together(self):
         first = self.connect()
         self.next_row(first)
         second = self.connect()
         self.assertEqual(self.next_row(second)["type"], "ready")
-        rows = self.rows_until_closed(first)
-        self.assertEqual(rows[-1]["type"], "error")
-        self.assertIn("新しいつなぎ", rows[-1]["message"])
+        for conn in (first, second, first):  # どちらも閉じられず、それぞれの音が、それぞれに返る
+            conn.send(websocket.BINARY, b"\x00" * 3200)
+            self.assertEqual(self.next_row(conn)["type"], "segment")
+        live = self.app.status()["live"]
+        self.assertEqual((live["connected"], live["count"], live["max"]), (True, 2, 2))
+        self.assertEqual([s["peer"] for s in live["sessions"]], ["127.0.0.1", "127.0.0.1"])
+        self.assertNotEqual(live["sessions"][0]["pid"], live["sessions"][1]["pid"])
+        first.send_text('{"type": "end"}')
+        self.assertEqual(self.rows_until_closed(first)[-1]["type"], "end")
+        self.assertTrue(wait_for(lambda: self.app.status()["live"]["count"] == 1))
         second.send(websocket.BINARY, b"\x00" * 3200)
         self.assertEqual(self.next_row(second)["type"], "segment")
 
+    def test_over_limit_is_refused(self):
+        first, second = self.connect(), self.connect()
+        self.next_row(first)
+        self.next_row(second)
+        with self.assertRaises(ConnectionError) as e:
+            self.connect()
+        self.assertIn("503", str(e.exception))
+        self.assertIn("上限", str(e.exception))
+        first.close()
+        self.assertTrue(wait_for(lambda: self.app.status()["live"]["count"] == 1))
+        self.assertEqual(self.next_row(self.connect())["type"], "ready")  # 1 本が終われば、また受ける
+        self.assertEqual(self.app.live_claims, 0)
+
+    def test_status_when_nobody_is_connected(self):
+        self.assertEqual(self.app.status()["live"], {"connected": False, "count": 0, "max": 2, "sessions": []})
+
 
 class ListenModes(ListenTest):
-    def test_manual_off_closes_and_refuses(self):
-        conn = self.connect()
-        self.next_row(conn)
+    def test_manual_off_closes_all_and_refuses(self):
+        conns = [self.connect(), self.connect()]
+        for conn in conns:
+            self.next_row(conn)
         self.app.set_mode("off")
-        rows = self.rows_until_closed(conn)
-        self.assertEqual(rows[-1]["type"], "error")
-        self.assertIn("off", rows[-1]["message"])
+        for conn in conns:
+            rows = self.rows_until_closed(conn)
+            self.assertEqual(rows[-1]["type"], "error")
+            self.assertIn("off", rows[-1]["message"])
+        self.assertTrue(wait_for(lambda: self.app.status()["live"]["count"] == 0))
         with self.assertRaises(ConnectionError) as e:
             self.connect()
         self.assertIn("503", str(e.exception))
@@ -235,18 +262,24 @@ class ListenModes(ListenTest):
         self.app.set_mode("off", reason="ゲーム中: 試し")
         conn.send(websocket.BINARY, b"\x00" * 3200)
         self.assertEqual(self.next_row(conn)["type"], "segment")
-        self.assertEqual(self.next_row(self.connect())["type"], "ready")  # 新しいつなぎも受ける
+        other = self.connect()
+        self.assertEqual(self.next_row(other)["type"], "ready")  # 新しいつなぎも受ける
+        for c in (conn, other):  # 2 本とも続く
+            c.send(websocket.BINARY, b"\x00" * 3200)
+            self.assertEqual(self.next_row(c)["type"], "segment")
 
 
 class ListenGameStops(ListenTest):
     game_keep_live = False
 
     def test_game_off_stops_when_not_kept(self):
-        conn = self.connect()
-        self.next_row(conn)
+        conns = [self.connect(), self.connect()]
+        for conn in conns:
+            self.next_row(conn)
         self.app.set_mode("off", reason="ゲーム中: 試し")
-        rows = self.rows_until_closed(conn)
-        self.assertIn("ゲーム中: 試し", rows[-1]["message"])
+        for conn in conns:
+            rows = self.rows_until_closed(conn)
+            self.assertIn("ゲーム中: 試し", rows[-1]["message"])
         with self.assertRaises(ConnectionError):
             self.connect()
 
@@ -255,6 +288,11 @@ class Settings(unittest.TestCase):
     def test_keep_live_flag(self):
         self.assertTrue(configmod.Config.from_env({}).game_keep_live)
         self.assertFalse(configmod.Config.from_env({"LOCAL_AI_GAME_KEEP_LIVE": "0"}).game_keep_live)
+
+    def test_live_max(self):
+        self.assertEqual(configmod.Config.from_env({}).live_max, 4)
+        self.assertEqual(configmod.Config.from_env({"LOCAL_AI_LIVE_MAX": "2"}).live_max, 2)
+        self.assertEqual(configmod.Config.from_env({"LOCAL_AI_LIVE_MAX": "0"}).live_max, 1)
 
 
 def _alive(pid: int) -> bool:

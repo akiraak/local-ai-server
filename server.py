@@ -12,7 +12,7 @@ API(`/health` のほかは `Authorization: Bearer <鍵>` が要る):
 
 - `GET  /health`: 動いているか。`{"ok": true}`。鍵は要らない(中身は返さない)。
 - `GET  /api/status`: モデルの載せ方(`mode`)、OCR のモデル(`ocrModels`。名前 → `{"worker", "installed", "onDemand", "default"}`。worker の様子は `workers` の同じ名前)、`off` のわけ(`offReason`。手で降ろしたときは null)、待ち受けているアドレス、
-  worker の様子、流れてくる音の文字起こし(`live`。`{"connected": false}` か、`localai/listen.py` の `LiveSession.status`)、ゲームの見張り(`game`。`{"watch": false}` か、`localai/games.py` の `GameWatcher.status`)。
+  worker の様子、流れてくる音の文字起こし(`live`。`{"connected": 1 本でもつながっているか, "count": 本数, "max": 上限, "sessions": [つなぎ 1 本ずつの、`localai/listen.py` の `LiveSession.status`(古い順)]}`)、ゲームの見張り(`game`。`{"watch": false}` か、`localai/games.py` の `GameWatcher.status`)。
 - `POST /api/mode` `{"mode": "keep" | "idle" | "off"}`: モデルの載せ方を変える(起こし直すと `LOCAL_AI_MODE` に戻る)。
   `off` は、worker を終わらせて GPU のメモリを空け、頼みを断る(503)。ほかで GPU を使うとき(ゲームなど)に。
   `keep` は、worker を起こして、ずっと載せておく。`idle` は、頼まれたときに起こし、`LOCAL_AI_IDLE_SECONDS` 秒使われなければ降ろす。
@@ -31,8 +31,8 @@ API(`/health` のほかは `Authorization: Bearer <鍵>` が要る):
 - 声の口(`/api/voice`、`/api/warmup`、`/api/transcribe`、`/api/speak`、`/api/speak-stream`): `localai/voicehttp.py` の頭。
 - `GET  /api/listen`(WebSocket): 流れてくる音を、その場で文字にする。送るもの、返るものは `localai/listen.py` の頭。
   クエリで worker の数字を変えられる(`LIVE_OPTIONS` の名前。例: `?lang=ja&partial-langs=en,ja`)。
-  つなぎ 1 つにつき worker を 1 つ起こす(GPU のメモリ約 1.3 GB をつなぎのあいだだけ)。同時のつなぎは 1 つまでで、
-  新しいつなぎが来たら、前のつなぎを閉じる。`off` のあいだは断る(503)。ただし、ゲームの見張りが `off` にしたときは、
+  つなぎ 1 つにつき worker を 1 つ起こす(GPU のメモリ約 1.3 GB をつなぎのあいだだけ)。同時に `LOCAL_AI_LIVE_MAX` 本(既定 4)まで
+  つなげる(いくつもの PC から。2026-12-01)。上限を超えたつなぎは断る(503)。`off` のあいだは断る(503)。ただし、ゲームの見張りが `off` にしたときは、
   続ける(`LOCAL_AI_GAME_KEEP_LIVE=0` で止める)。つないでいる最中に止めるときは、わけを `error` の行で送って閉じる。
 
 頼み方と返りの形は、ここと `localai/voicehttp.py` の頭にだけ書く(`README.md` には写さない)。
@@ -151,7 +151,8 @@ class App(voice.Voice):
                  live_argv: list[str] | None = None, ocr_argvs: dict[str, list[str]] | None = None):
         self.config = config
         self.live_argv = live_argv or [str(HERE / "models" / "live" / "run.sh"), "--model", config.stt_model]
-        self.live: listen.LiveSession | None = None  # いまの、流れてくる音の文字起こしのつなぎ
+        self.live: set[listen.LiveSession] = set()  # いまの、流れてくる音の文字起こしのつなぎ
+        self.live_claims = 0  # 上限の内と確かめて、握手をしているところのつなぎの数(`claim_live`)
         self.live_lock = threading.Lock()
         self.hosts: dict[str, str] = {h: "waiting" for h in config.hosts}  # アドレス → listening / waiting(まだ待ち受けられない)
         self.mode_lock = threading.Lock()
@@ -246,23 +247,44 @@ class App(voice.Voice):
         why = f"。{self.off_reason}" if self.off_reason else ""
         return f"モデルを降ろしてある(mode が off{why})。POST /api/mode で keep か idle にする"
 
-    def start_live(self, session: listen.LiveSession) -> None:
-        """新しいつなぎを、いまのつなぎにする。前のつなぎがあれば閉じる。"""
+    def claim_live(self) -> str | None:
+        """新しいつなぎの席を取る。上限(`live_max`)を超えるなら、断るわけ。取ったら、`start_live` か `release_live` を必ず呼ぶ。"""
         with self.live_lock:
-            old, self.live = self.live, session
-        if old is not None:
-            old.stop("新しいつなぎが来たので閉じる")
+            if len(self.live) + self.live_claims >= self.config.live_max:
+                return f"文字起こしのつなぎが上限({self.config.live_max} 本)。ほかのつなぎが終わってからつなぐ(上限は LOCAL_AI_LIVE_MAX)"
+            self.live_claims += 1
+        return None
 
-    def end_live(self, session: listen.LiveSession) -> None:
+    def release_live(self) -> None:
+        """取った席を返す(握手を済ませられなかったとき)。"""
         with self.live_lock:
-            if self.live is session:
-                self.live = None
+            self.live_claims -= 1
+
+    def start_live(self, session: listen.LiveSession) -> int:
+        """取った席で、つなぎを始める。いまの本数を返す。"""
+        with self.live_lock:
+            self.live_claims -= 1
+            self.live.add(session)
+            return len(self.live)
+
+    def end_live(self, session: listen.LiveSession) -> int:
+        """つなぎを抜く。残りの本数を返す。"""
+        with self.live_lock:
+            self.live.discard(session)
+            return len(self.live)
 
     def stop_live(self, why: str) -> None:
+        """つなぎを全部止める。"""
         with self.live_lock:
-            session = self.live
-        if session is not None:
+            sessions = list(self.live)
+        for session in sessions:
             session.stop(why)
+
+    def live_status(self) -> dict:
+        with self.live_lock:
+            sessions = sorted(self.live, key=lambda s: s.started)
+        return {"connected": bool(sessions), "count": len(sessions), "max": self.config.live_max,
+                "sessions": [s.status() for s in sessions]}
 
     def live_argv_for(self, query: str) -> list[str]:
         """クエリ(`LIVE_OPTIONS` の名前)を、worker の引数にする。知らない名前、おかしな値は `ValueError`。"""
@@ -317,7 +339,7 @@ class App(voice.Voice):
             "workers": dict(self.voice_status(), **{self.ocrs[m.name].name: self.ocrs[m.name].status() for m in OCR_MODELS}),
             "ocrModels": {m.name: {"worker": m.worker, "installed": self.ocr_installed(m), "onDemand": m.on_demand, "default": m is OCR_MODELS[0]}
                           for m in OCR_MODELS},
-            "live": self.live.status() if self.live else {"connected": False},
+            "live": self.live_status(),
         }
 
     def voices(self) -> dict:
@@ -396,30 +418,35 @@ def make_handler(app: App, token: str):
             except ValueError as e:
                 self.reply(400, {"error": str(e)})
                 return
-            refused = app.live_refused()
+            refused = app.live_refused() or app.claim_live()
             if refused:
                 self.reply(503, {"error": refused})
                 return
-            self.close_connection = True
-            self.protocol_version = "HTTP/1.1"  # WebSocket の握手は HTTP/1.1 で答える(標準の既定は 1.0)
-            self.send_response(101)
-            self.send_header("Upgrade", "websocket")
-            self.send_header("Connection", "Upgrade")
-            self.send_header("Sec-WebSocket-Accept", websocket.accept_key(key))
-            self.end_headers()
-            self.wfile.flush()
+            peer = self.client_address[0]
+            try:
+                self.close_connection = True
+                self.protocol_version = "HTTP/1.1"  # WebSocket の握手は HTTP/1.1 で答える(標準の既定は 1.0)
+                self.send_response(101)
+                self.send_header("Upgrade", "websocket")
+                self.send_header("Connection", "Upgrade")
+                self.send_header("Sec-WebSocket-Accept", websocket.accept_key(key))
+                self.end_headers()
+                self.wfile.flush()
+            except BaseException:
+                app.release_live()
+                raise
             conn = websocket.Connection(self.rfile, self.wfile)
-            session = listen.LiveSession(conn, argv, log=app.log, sock=self.connection)
-            app.start_live(session)
-            app.log("文字起こしのつなぎ: 始まり")
+            session = listen.LiveSession(conn, argv, log=app.log, sock=self.connection, peer=peer)
+            count = app.start_live(session)
+            app.log(f"文字起こしのつなぎ: 始まり({peer}、{count} 本目)")
             refused = app.live_refused()  # 確かめてから受けるまでのあいだに off にされていたら
             if refused:
                 session.stop(refused)
             try:
                 session.run()
             finally:
-                app.end_live(session)
-                app.log(f"文字起こしのつなぎ: 終わり(音 {session.bytes_in / 32000:.0f} 秒)")
+                left = app.end_live(session)
+                app.log(f"文字起こしのつなぎ: 終わり({peer}、音 {session.bytes_in / 32000:.0f} 秒、残り {left} 本)")
 
     Handler.app, Handler.token = app, token
     return Handler
