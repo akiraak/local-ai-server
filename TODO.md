@@ -1,5 +1,43 @@
 # TODO
 
+- [ ] OCR(YomiToku)を速くする工夫を、titan で確かめて、効けば入れる(利用者、2026-12-02)
+  - 利用者(2026-12-02): 「確かめる。local-ai-server の TODO に指示を書いて」
+  - 作業するマシン: titan(サーバが常駐している所。試しの画像と OCR の環境がある)
+  - 派生元: spark-ai-lab の「spark(RTX Spark N1X)で AI を速く動かす方法を見つける」(2026-12-02 に止めた)。見つけた経緯と spark の数字は、spark-ai-lab の `docs/plans/spark-speedup-results.md` の「Phase 4(前半)」
+  - プランは、始めるときに作る(`docs/plans/ocr-speedup.md`、結果は `docs/plans/ocr-speedup-results.md`。作業中のファイルは `work/ocr-speedup/`)
+  - いまの様子: 工夫は 3 つ。**どれも spark で測っただけで、titan では測っていない。** spark(arm64、WSL2)では、試しの 17 枚(spark-ai-lab の調査の `set1/`)の合計が 22.31 → 12.09 秒になった(工夫ごとの値は下。5 回の中央値を足したもの)。titan の今の値は 9.82 秒(2026-12-02 に、窓口の `/api/ocr` ごしに測った `modelSeconds` の合計)。titan で効くか、どれだけ効くかは、分からない
+    - (1) `rep-fast`: 文字を読むモデル(PARSeq。`yomitoku/models/parseq.py` の `forward`)は、文字を 1 つ出すたびに、同じ文字の繰り返しに入っていないかを行ごとに見ていて、そのたびに GPU から値を 1 つずつ取る(`int(tgt_in[b, j])` と `tgt_in[b, 1 : j + 1].tolist()`。行の数は最大 128)。これを、1 文字ごとに 1 回だけ `tgt_in[:, 1 : j + 1].tolist()` で取る形にする。計算の中身は同じ。spark では 22.31 → 20.21 秒、文字は 17 枚とも同じ
+    - (2) `tf32`: `torch.backends.cuda.matmul.allow_tf32 = True`(float32 の行列の積で TF32 を使う。YomiToku のモデルは、どれも float32 で動いている)。spark では 22.31 → 15.66 秒。答えの数字が少し変わる: 17 枚のうち 1 枚(`book-ja-vert-ruby`)で、2 文字ぶん(読み違いの「y」と改行)が消えた。spark は float32 の行列の積が特に遅い機械なので、titan での効きは、もっと小さいかもしれない
+    - (3) worker を `OMP_NUM_THREADS=1` で起こす: CPU のスレッドが、待つあいだ回り続けるのを止める。spark では、(1)(2) と合わせて 13.25 → 12.09 秒、CPU の秒が 32.8 → 22.7 秒。titan(CPU の数も速さも違う)では、逆に遅くなるかもしれない
+    - 半精度の自動の切り替え(autocast)は、spark では TF32 ほど縮まず、文字が 17 枚のうち 14 枚で変わったので、候補から外した
+  - 道具は、spark-ai-lab の `experiments/spark-local-ai-bench/` にある(titan にもクローンがある。はじめに `git pull`)。`bench_local.py ocr` は、このリポジトリの `localai/ocr.py` の `Reader` を、窓口を通さずに直に呼んで測る。`--tune` を付けると、`ocr_tune.py` が、動かしているあいだだけ工夫を入れる(YomiToku のファイルも、このリポジトリのファイルも変えない)。`ocr_tune_summary.py` が、結果を表にする
+  - [ ] Step 1(titan): 測る(コードは変えない。GPU を数分使う)
+    - する前に: `nvidia-smi` と `free -h`。常駐のサーバは止めなくてよいが、測っているあいだにサーバが使われると数字がぶれるので、使われていないときに流す。GPU のメモリは、測りの分として 3.5 GB ほど空いていること(YomiToku を、サーバの worker とは別に、もう 1 つ読むため)
+    - 流すもの(titan の WSL で。5 本で、合わせて 10 分ほどの見込み):
+      ```bash
+      cd ~/spark-ai-lab && git pull && cd experiments/spark-local-ai-bench
+      export HF_HOME=~/.local/share/local-ai-server/hf HF_HUB_DISABLE_TELEMETRY=1
+      PY=~/.local/share/local-ai-server/venv-ocr/bin/python
+      SET=~/.local/share/spark-ai-lab/image-ocr/set1
+      OUT=~/local-ai-server/work/ocr-speedup/titan.jsonl; mkdir -p "$(dirname "$OUT")"; rm -f "$OUT"
+      run() { "$PY" bench_local.py ocr --label titan --repo ~/local-ai-server --images "$SET" --out "$OUT" --repeats 5 --tune "$1"; }
+      run ""; run rep-fast; run tf32; run tf32,rep-fast
+      OMP_NUM_THREADS=1 run tf32,rep-fast
+      python3 ocr_tune_summary.py "$OUT" --truth "$SET/truth"
+      ```
+    - 見るもの: 表の「合計の秒」(何もしない行が、今の titan の値。窓口ごしの 9.82 秒と近いはず)、「文字が、何もしないときと同じ枚数」、下に出る「文字が違う所」。数字がぶれるようなら、もう 1 度流して、ぶれの幅も書く
+    - 済んだと言えるのは: 表と、文字が違う所を、`docs/plans/ocr-speedup-results.md` に書いた(titan で測った値と書く。torch と yomitoku の版、`nvidia-smi` の様子も)
+    - うまくいかないとき: `RuntimeError: yomitoku の版が違う` → PARSeq の `forward` の形が、spark で見た 0.16.3 と違う(`ocr_tune.py` の `_OLD` と見比べる)。GPU のメモリが足りない → サーバの OCR の worker が載ったままなら、`/api/status` で様子を見て、利用者に聞く(止めて測るかは、利用者が決める)
+  - [ ] Step 2: 結果を利用者に見せて、入れるものを決めてもらう
+    - (1) は、文字が全部同じで、速くなっていれば、入れる向き。(2) は、文字が変わる画像があれば、変わり方を見せて聞く。(3) は、速くなっていれば入れる向き(遅くなっていれば入れない)
+    - どれも効きが小さい(ぶれの幅に入る)なら、入れずに閉じる
+  - [ ] Step 3(titan): 入れる(決まったものだけ)
+    - 入れる所の見込み: (1) と (2) は `localai/ocr.py` の `Reader`(モデルを作ったあと)。(1) の差し替えは、spark-ai-lab の `ocr_tune.py` の `parseq_rep_fast` と同じやり方(`forward` のソースの、決まった数行を置き換える)。YomiToku の版が変わって形が合わないときは、差し替えずに、ログに 1 行出して、元のまま動かす(止めない)。(3) は `models/ocr/run.sh`
+    - テスト: 置き換えの元の数行が、入っている YomiToku の `forward` に 1 か所だけあること(GPU は要らない。YomiToku が入っていない環境では飛ばす)
+    - 確かめ: 入れて起こし直したあと、`tools/ocr_compare.py` で、返る文字が前と同じか((2) を入れたなら、Step 1 で見た違いだけか)と、`modelSeconds` を見る。結果の文書に、前と後の秒を書く
+    - 文字が変わる工夫を入れるなら、`MODEL` の名前(`/api/status` と返りに出る)を変えるかを、利用者に聞く
+  - 済んだら: 親タスクを `DONE.md` に移し、プランを `docs/plans/archive/` に移す
+
 - [~] 文字起こしのつなぎ(`/api/listen`)を、同時に複数持てるようにする(利用者、2026-12-01)
   - プラン: [docs/plans/live-multi.md](docs/plans/live-multi.md)
   - 決定(2026-12-01、利用者): 上限は `LOCAL_AI_LIVE_MAX`(既定 4)。`/api/status` の `live` は `connected`、`count`、`max`、`sessions`
