@@ -1,20 +1,27 @@
 # TODO
 
-- [ ] OCR(YomiToku)を速くする工夫を、titan で確かめて、効けば入れる(利用者、2026-12-02)
+- [~] OCR(YomiToku)を速くする工夫を、titan で確かめて、効けば入れる(利用者、2026-12-02)
+  - プラン: [docs/plans/ocr-speedup.md](docs/plans/ocr-speedup.md)、結果: [docs/plans/ocr-speedup-results.md](docs/plans/ocr-speedup-results.md)
   - 利用者(2026-12-02): 「確かめる。local-ai-server の TODO に指示を書いて」
   - 利用者(2026-12-02): 「書かれている高速化以外の手法も調査や検証をします」→ 下の 3 つのほかの手法も、調べて titan で測る(Step 2)
   - 作業するマシン: titan(サーバが常駐している所。試しの画像と OCR の環境がある)
   - 派生元: spark-ai-lab の「spark(RTX Spark N1X)で AI を速く動かす方法を見つける」(2026-12-02 に止めた)。見つけた経緯と spark の数字は、spark-ai-lab の `docs/plans/spark-speedup-results.md` の「Phase 4(前半)」
-  - プランは、始めるときに作る(`docs/plans/ocr-speedup.md`、結果は `docs/plans/ocr-speedup-results.md`。作業中のファイルは `work/ocr-speedup/`)
-  - いまの様子: spark で見つけた工夫は 3 つ。**どれも spark で測っただけで、titan では測っていない。** spark(arm64、WSL2)では、試しの 17 枚(spark-ai-lab の調査の `set1/`)の合計が 22.31 → 12.09 秒になった(工夫ごとの値は下。5 回の中央値を足したもの)。titan の今の値は 9.82 秒(2026-12-02 に、窓口の `/api/ocr` ごしに測った `modelSeconds` の合計)。titan で効くか、どれだけ効くかは、分からない
+  - 作業中のファイルは `work/ocr-speedup/`
+  - いまの様子: spark で見つけた工夫は 3 つ。どれも spark で見つけたもので、titan の値は Step 1 の行と結果の文書。spark(arm64、WSL2)では、試しの 17 枚(spark-ai-lab の調査の `set1/`)の合計が 22.31 → 12.09 秒になった(工夫ごとの値は下。5 回の中央値を足したもの)。titan の値は、窓口の `/api/ocr` ごしが 9.82 秒(2026-12-02、`modelSeconds` の合計)、窓口を `off` にして `Reader` を直に呼ぶと 8.45 秒(Step 1。測り方が違うので、そのまま比べない)
     - (1) `rep-fast`: 文字を読むモデル(PARSeq。`yomitoku/models/parseq.py` の `forward`)は、文字を 1 つ出すたびに、同じ文字の繰り返しに入っていないかを行ごとに見ていて、そのたびに GPU から値を 1 つずつ取る(`int(tgt_in[b, j])` と `tgt_in[b, 1 : j + 1].tolist()`。行の数は最大 128)。これを、1 文字ごとに 1 回だけ `tgt_in[:, 1 : j + 1].tolist()` で取る形にする。計算の中身は同じ。spark では 22.31 → 20.21 秒、文字は 17 枚とも同じ
-    - (2) `tf32`: `torch.backends.cuda.matmul.allow_tf32 = True`(float32 の行列の積で TF32 を使う。YomiToku のモデルは、どれも float32 で動いている)。spark では 22.31 → 15.66 秒。答えの数字が少し変わる: 17 枚のうち 1 枚(`book-ja-vert-ruby`)で、2 文字ぶん(読み違いの「y」と改行)が消えた。spark は float32 の行列の積が特に遅い機械なので、titan での効きは、もっと小さいかもしれない
-    - (3) worker を `OMP_NUM_THREADS=1` で起こす: CPU のスレッドが、待つあいだ回り続けるのを止める。spark では、(1)(2) と合わせて 13.25 → 12.09 秒、CPU の秒が 32.8 → 22.7 秒。titan(CPU の数も速さも違う)では、逆に遅くなるかもしれない
+    - (2) `tf32`: `torch.backends.cuda.matmul.allow_tf32 = True`(float32 の行列の積で TF32 を使う。YomiToku のモデルは、どれも float32 で動いている)。spark では 22.31 → 15.66 秒。答えの数字が少し変わる: 17 枚のうち 1 枚(`book-ja-vert-ruby`)で、2 文字ぶん(読み違いの「y」と改行)が消えた。spark は float32 の行列の積が特に遅い機械。titan では 8.45 → 8.10 秒(−4%)と、効きが小さかった
+    - (3) worker を `OMP_NUM_THREADS=1` で起こす: CPU のスレッドが、待つあいだ回り続けるのを止める。spark では、(1)(2) と合わせて 13.25 → 12.09 秒、CPU の秒が 32.8 → 22.7 秒。titan でも速くなった((1) に重ねて 7.82 → 7.12 秒)
     - 半精度の自動の切り替え(autocast)は、spark では TF32 ほど縮まず、文字が 17 枚のうち 14 枚で変わったので、候補から外した
     - この 3 つのほかの手法は、まだ調べていない(Step 2 で調べる)
   - 道具は、spark-ai-lab の `experiments/spark-local-ai-bench/` にある(titan にもクローンがある。はじめに `git pull`)。`bench_local.py ocr` は、このリポジトリの `localai/ocr.py` の `Reader` を、窓口を通さずに直に呼んで測る。`--tune` を付けると、`ocr_tune.py` が、動かしているあいだだけ工夫を入れる(YomiToku のファイルも、このリポジトリのファイルも変えない)。`ocr_tune_summary.py` が、結果を表にする
-  - [ ] Step 1(titan): 測る(コードは変えない。GPU を数分使う)
-    - する前に: `nvidia-smi` と `free -h`。常駐のサーバは止めなくてよいが、測っているあいだにサーバが使われると数字がぶれるので、使われていないときに流す。GPU のメモリは、測りの分として 3.5 GB ほど空いていること(YomiToku を、サーバの worker とは別に、もう 1 つ読むため)
+  - [x] Step 1(titan): 測る(コードは変えない。GPU を数分使う)
+    - 2026-12-02: 済んだ。窓口を `off` にして 2 回測った(結果の文書の「Step 1」)。17 枚の合計(titan、2 回の平均): 何もしない 8.45 秒 → (1) 7.85、(2) 8.10、(1)(2) 7.49、(1)(2)(3) 6.86、(1)(3) 7.12 秒(2 回目だけ)。2 回の違いは 0.07 秒より小さい
+    - 文字: (1) と (3) は 17 枚とも同じ。(2) は 1 枚(`book-en-1-photo`)で 1 文字変わった(「litle」→「little」。正解は「little」)
+    - 測っていないもの: 何もしないものに (3) だけを足した値(spark-ai-lab の道具が、結果の行を分けて書かないため)。要るなら Step 2 で測る
+    - する前に: `nvidia-smi` と `free -h`。GPU のメモリは、測りの分として 3.5 GB ほど空いていること
+    - 決定(2026-12-02、利用者): 「速度を図るときは他のリクエストは遮断しておこなって」→ 測るあいだは、窓口を `off` にして頼みを断らせ、終わったら戻す(`tools/quiet_run.py` で包む。文字起こしのつなぎも、そのあいだ切れる)。Step 2 の測りも同じ
+    - 2026-12-02 21:45: はじめ、断らせずに流し始めた(文字起こしのつなぎが 2 本つながっていた)。利用者に言われて途中で止めた。そのぶんは `work/ocr-speedup/titan-shared-partial.jsonl`(数字には使わない)
+    - 流し方(下の 5 本を、`tools/ocr_tune_bench.sh` にまとめた): `TOKEN=$(cat ~/.local/share/local-ai-server/token) python3 tools/quiet_run.py --state work/ocr-speedup/<名前>.state.json -- tools/ocr_tune_bench.sh <名前>`
     - 流すもの(titan の WSL で。5 本で、合わせて 10 分ほどの見込み):
       ```bash
       cd ~/spark-ai-lab && git pull && cd experiments/spark-local-ai-bench
