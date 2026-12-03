@@ -18,7 +18,8 @@
   - はじめに、1 枚の秒がどの部品にかかっているかを測り、縮める所を決める。
   - 候補ごとに、試すか、試さないか(わけ)を、結果の文書に書く。
 - Step 3: 結果を利用者に見せて、入れるものを決めてもらう。
-- Step 4(titan): 決まったものだけ入れる。入れる所は、決まってから、ここに書く(TBD)。
+  - 決まったこと(利用者、2026-12-03):「Aでいきます」。入れるのは、文字を変えない組み合わせ A(中身は[結果の文書](ocr-speedup-results.md)の Step 2-3)。半精度(`enc-fp16`)と `tf32` は入れない。
+- Step 4(titan): 決まったもの(組み合わせ A)を入れる。入れる所の細かい形は、始めるときに、ここに書く(TBD)。
 
 測り方の決まり:
 
@@ -32,7 +33,8 @@
 道具と、作業中のファイル:
 
 - 測る道具: spark-ai-lab の `experiments/spark-local-ai-bench/` の `bench_local.py`、`ocr_tune.py`、`ocr_tune_summary.py`(spark-ai-lab のファイルは変えない)。そこに無い工夫を測る道具は、このリポジトリの `tools/` に作る。
-- Step 1 の 5 本を続けて流す道具: [tools/ocr_tune_bench.sh](../../tools/ocr_tune_bench.sh)。
+- Step 1 の工夫を続けて流す道具: [tools/ocr_tune_bench.sh](../../tools/ocr_tune_bench.sh)。
+- Step 2 の道具: [tools/ocr_speedup_bench.py](../../tools/ocr_speedup_bench.py)(手法を入れて測る。部品ごとの秒も。手法の名前と中身は、頭の `TUNES`)、[tools/ocr_speedup_runs.sh](../../tools/ocr_speedup_runs.sh)(何本も続けて流す)、[tools/ocr_speedup_parts.py](../../tools/ocr_speedup_parts.py)(部品ごとの表)。
 - 出た結果(リポジトリに入れない): `work/ocr-speedup/`。ファイルの一覧は、[結果の文書](ocr-speedup-results.md)に書く。
 
 ## 影響範囲
