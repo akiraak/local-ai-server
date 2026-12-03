@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """動いている窓口の `POST /api/ocr` に、試しの画像を全部通し、spark-ai-lab の調査のときに出た文字と同じかを比べる。標準のライブラリだけで動く。
 
-    TOKEN=<鍵> PORT=3044 python3 tools/ocr_compare.py <試しの画像のフォルダ> <調査のときの文字のフォルダ> [--repeat 3]
+    TOKEN=<鍵> PORT=3044 python3 tools/ocr_compare.py <試しの画像のフォルダ> <調査のときの文字のフォルダ> [--repeat 3] [--work <書く先>]
 
 - 試しの画像のフォルダは、spark-ai-lab の調査の `set1/`(`manifest.json` と `images/`)。
 - 調査のときの文字のフォルダは、調査の `out/yomitoku-dewarp/`(`<名前>.txt` に Markdown)。
 - 返った `markdown` が、調査のときの文字と(前後の空白を除いて)同じかを見る。違えば、違う最初の場所を出す。
 - 秒は、頼んでから返りが届くまで(呼ぶマシンで測る)と、返りの `modelSeconds`。`--repeat` で、全部を何回か通す(2 回目からの秒を見る)。
 - GPU のメモリは、`nvidia-smi` があれば、始める前と終えたあとの全体の値(MiB)。
-- 返った文字と数字は `work/image-ocr/`(リポジトリに入れない)に書く: `out/<名前>.md`、`out/<名前>.txt`(`text`)、`compare.json`。
+- 返った文字と数字は `work/image-ocr/`(リポジトリに入れない。`--work` で変えられる)に書く: `out/<名前>.md`、`out/<名前>.txt`(`text`)、`compare.json`。
 - 使った結果: docs/plans/archive/image-ocr-results.md。
 """
 
@@ -52,11 +52,14 @@ def first_diff(a: str, b: str) -> str:
 
 
 def main() -> None:
+    global WORK
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("set", type=Path)
     ap.add_argument("expected", type=Path)
     ap.add_argument("--repeat", type=int, default=1)
+    ap.add_argument("--work", type=Path, default=WORK)
     a = ap.parse_args()
+    WORK = a.work
     manifest = json.loads((a.set / "manifest.json").read_text(encoding="utf-8"))
     (WORK / "out").mkdir(parents=True, exist_ok=True)
     gpu_before = gpu_used_mib()

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""OCR(YomiToku)を速くする手法を、同じ測り方で測る(docs/plans/ocr-speedup.md の Step 2)。GPU のあるマシン(titan)で、`venv-ocr` の Python で動かす。
+"""OCR(YomiToku)を速くする手法を、同じ測り方で測る(docs/plans/archive/ocr-speedup.md の Step 2)。GPU のあるマシン(titan)で、`venv-ocr` の Python で動かす。
 
     <venv-ocr の python> tools/ocr_speedup_bench.py <set1> --out work/ocr-speedup/<名前>.jsonl --label <名前> [--tune 手法,手法] [--parts] [--sync]
 
 - `localai/ocr.py` の `Reader` を、窓口を通さずに直に呼ぶ。試しの画像(spark-ai-lab の調査の `set1/`。`manifest.json` と `images/`)を、
   1 枚ごとに、数えない 1 回のあと `--repeats` 回(既定 5)読む。秒は、画像を開いてから文字にし終えるまで(worker の `model_seconds` と同じ範囲)。
 - 手法は、動かしているあいだだけ入れる(YomiToku のファイルも、このリポジトリのコードも変えない)。名前と中身は、下の `TUNES`。
+- `Reader` は、速くする工夫を入れない形(`Reader(fast=False)`)で作る(Step 4 で `Reader` に入れた工夫と、ここの手法が重ならないように)。
+  `--shipped` を付けると、入っている工夫ごとの `Reader` を測る(`variant` に `shipped` が付く。`OMP_NUM_THREADS` は `models/ocr/run.sh` と同じ値を自分で付ける)。
 - 書く行(jsonl に足していく)は、spark-ai-lab の `bench_local.py ocr` と同じ形なので、表は spark-ai-lab の `ocr_tune_summary.py` で作れる。
   手法を入れない 1 本(`variant` が `ocr`)を、同じ `--label` で先に流しておくと、文字が同じ枚数を比べられる。
 - `--parts`: 部品ごとの秒を測って、行の `parts` に入れる(名前は `PARTS`)。文字を見つける→読む、の流れと、配置は、YomiToku が 2 本のスレッドで
@@ -13,7 +15,7 @@
 - `--sync`: 部品の終わりごとに `torch.cuda.synchronize()` を呼ぶ(GPU の仕事が終わるのを待ってから、時計を止める)。呼ばないと、GPU の秒は、
   結果を取り出す次の部品の秒に入る。呼ぶと全体が少し遅くなるので、合計の秒を比べるときは付けない。
 - 速さを測るときは、ほかの頼みを断って測る(`tools/quiet_run.py` で包む)。
-- 使った結果: docs/plans/ocr-speedup-results.md。
+- 使った結果: docs/plans/archive/ocr-speedup-results.md。
 """
 
 from __future__ import annotations
@@ -420,6 +422,7 @@ def main() -> None:
     parser.add_argument("--label", required=True)
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--tune", default="", help="手法を , で区切って: " + "、".join(TUNES))
+    parser.add_argument("--shipped", action="store_true", help="`Reader` に入っている速くする工夫ごと測る(--tune とは合わせない)")
     parser.add_argument("--parts", action="store_true", help="部品ごとの秒を測る")
     parser.add_argument("--sync", action="store_true", help="部品の終わりごとに GPU を待つ(--parts と)")
     parser.add_argument("--only", default="", help="この名前の画像だけ(, で区切って)")
@@ -429,8 +432,10 @@ def main() -> None:
     unknown = [x for x in tunes if x not in TUNES]
     if unknown:
         parser.error(f"知らない手法: {unknown}")
+    if args.shipped and tunes:
+        parser.error("--shipped と --tune は合わせない")
     omp, wait = os.environ.get("OMP_NUM_THREADS"), os.environ.get("OMP_WAIT_POLICY")
-    variant = "-".join(["ocr"] + ([",".join(tunes)] if tunes else []) + ([f"omp{omp}"] if omp else []) + ([f"wait{wait.lower()}"] if wait else []) + (["parts"] if args.parts else []) + (["sync"] if args.sync else []))
+    variant = "-".join(["ocr"] + (["shipped"] if args.shipped else []) + ([",".join(tunes)] if tunes else []) + ([f"omp{omp}"] if omp else []) + ([f"wait{wait.lower()}"] if wait else []) + (["parts"] if args.parts else []) + (["sync"] if args.sync else []))
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     out = args.out.open("a", encoding="utf-8")
@@ -446,7 +451,7 @@ def main() -> None:
 
     before = gpu_used_mib()
     t0 = time.perf_counter()
-    reader = ocr.Reader()
+    reader = ocr.Reader(fast=args.shipped)
     for name in tunes:
         TUNES[name][1](reader, args)
     clock = Clock(args.sync)
@@ -455,7 +460,7 @@ def main() -> None:
     reader.read(ocr.warm_image())
     ocr.release_gpu_memory()
     write(kind="env", at=time.strftime("%Y-%m-%d %H:%M:%S"), host=socket.gethostname(), platform=platform.platform(), python=platform.python_version(),
-          torch=torch.__version__, gpu=torch.cuda.get_device_name(0), yomitoku=yomitoku.__version__, tunes=tunes, omp=omp, omp_wait=wait, torch_threads=torch.get_num_threads())
+          torch=torch.__version__, gpu=torch.cuda.get_device_name(0), yomitoku=yomitoku.__version__, tunes=tunes, speed_ups=reader.speed_ups, omp=omp, omp_wait=wait, torch_threads=torch.get_num_threads())
     write(kind="load", load_seconds=round(time.perf_counter() - t0, 2), gpu_before_mib=before, gpu_after_load_mib=gpu_used_mib(), model=ocr.MODEL)
     print(f"{variant}: 読み込み {time.perf_counter() - t0:.1f} 秒", file=sys.stderr, flush=True)
 

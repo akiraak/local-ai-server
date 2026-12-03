@@ -36,6 +36,7 @@ titan で常駐させている。運用の手順は [docs/specs/local-ai-server.
 - 1 つの worker は、1 度に 1 件ずつ処理する。STT、TTS、OCR は同時に動ける。
 - OCR は、モデルごとに worker と Python の環境を分ける。`POST /api/ocr?model=<名前>` で選び、付けなければ YomiToku。2 つ目の GLM-OCR は、作りの違うモデルで読み比べて、YomiToku の読み違いを確かめるためのもの(2026-11-30、利用者)。たまにしか使わないので、`keep` のときも頼まれたときに起こし、使われなければ降ろす。入れるかは選べる(`./setup.sh --with-glm-ocr`。入れていなければ 503)。
 - YomiToku の worker は、STT と TTS と同じく `mode` に従う。声の口(`/api/warmup`、GPU を起こしておく計算)は、OCR の worker を起こさない。頼みが 5 秒来なければ、PyTorch が取っておいた GPU のメモリを返す(GPU を分け合うので。使う量は [結果](docs/plans/archive/image-ocr-results.md))。
+- YomiToku の worker には、返る文字を変えずに速くする工夫を入れてある(中身は `localai/ocr.py` の頭、選んだ経緯と数字は [結果](docs/plans/archive/ocr-speedup-results.md))。YomiToku の版を上げると工夫は入らなくなるので、上げたら見直す。
 - 流れてくる音の文字起こし(`/api/listen`)は、WebSocket のつなぎ 1 つにつき、live の worker を 1 つ起こす。録った音を文字にする worker(`/api/transcribe`)とは分けてある(押して話す頼みと、流し続ける文字起こしが、互いを待たないように)。live の worker は、STT と同じ部品の版なので、`venv-stt` を使う(自分の `lock.txt` は持たない)。
 - ゲームの見張りが `off` にしても、流れてくる音の文字起こしは続ける(止めると、つないでいるアプリが音を捨てるので。2026-11-29、利用者)。手で `off` にしたときは止める。
 

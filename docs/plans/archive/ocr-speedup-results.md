@@ -18,8 +18,8 @@
 - 画像: spark-ai-lab の調査の `set1/` の 17 枚。1 枚ごとに、数えない 1 回のあと 5 回測り、中央値を取って、17 枚ぶんを足した。
 - 窓口は通さず、`localai/ocr.py` の `Reader` を直に呼んだ(spark-ai-lab の `experiments/spark-local-ai-bench/` の `bench_local.py ocr`)。秒は、画像を開いてから文字にし終えるまで(worker の `model_seconds` と同じ範囲)。
 - 工夫は、動かしているあいだだけ入れた(spark-ai-lab の `ocr_tune.py`)。YomiToku のファイルも、このリポジトリのコードも変えていない。
-- 測るあいだ、常駐の窓口を `off` にして、ほかの頼みを断らせた([tools/quiet_run.py](../../tools/quiet_run.py))。worker は全部止まり、文字起こしのつなぎは 0 本、GPU のメモリは全体で 295 MiB(測りを始める前の値)。測り終えたあと `keep` に戻し、worker が 3 つとも `ready` になり、文字起こしのつなぎ 2 本が自分でつなぎ直したのを見た。
-- 流し方: `TOKEN=<鍵> python3 tools/quiet_run.py --state work/ocr-speedup/<名前>.state.json -- tools/ocr_tune_bench.sh <名前>`([tools/ocr_tune_bench.sh](../../tools/ocr_tune_bench.sh))。
+- 測るあいだ、常駐の窓口を `off` にして、ほかの頼みを断らせた([tools/quiet_run.py](../../../tools/quiet_run.py))。worker は全部止まり、文字起こしのつなぎは 0 本、GPU のメモリは全体で 295 MiB(測りを始める前の値)。測り終えたあと `keep` に戻し、worker が 3 つとも `ready` になり、文字起こしのつなぎ 2 本が自分でつなぎ直したのを見た。
+- 流し方: `TOKEN=<鍵> python3 tools/quiet_run.py --state work/ocr-speedup/<名前>.state.json -- tools/ocr_tune_bench.sh <名前>`([tools/ocr_tune_bench.sh](../../../tools/ocr_tune_bench.sh))。
 - 2 回流した: 1 回目 21:48〜21:53(5 本)、2 回目 21:54〜21:59(6 本。`rep-fast` と `OMP_NUM_THREADS=1` の組み合わせを足した)。窓口が `off` だったのは、合わせて 10 分ほど。
 
 ### 工夫ごとの秒
@@ -83,12 +83,12 @@
 
 | ファイル | 中身 |
 |---|---|
-| [titan-quiet-1.summary.md](../../work/ocr-speedup/titan-quiet-1.summary.md)、[titan-quiet-2.summary.md](../../work/ocr-speedup/titan-quiet-2.summary.md) | 道具(`ocr_tune_summary.py`)が出した表と、文字が違う所 |
-| [titan-quiet-1.jsonl](../../work/ocr-speedup/titan-quiet-1.jsonl)、[titan-quiet-2.jsonl](../../work/ocr-speedup/titan-quiet-2.jsonl) | 1 回ごとの秒と、返った文字 |
-| [titan-quiet-1.state.json](../../work/ocr-speedup/titan-quiet-1.state.json)、[titan-quiet-2.state.json](../../work/ocr-speedup/titan-quiet-2.state.json) | 窓口の様子(前、`off` のあいだ、戻したあと) |
-| [titan-quiet-1.env.txt](../../work/ocr-speedup/titan-quiet-1.env.txt)、[titan-quiet-2.env.txt](../../work/ocr-speedup/titan-quiet-2.env.txt) | 版、`nvidia-smi`、`free -h`(`off` にしたあと、測る前) |
-| [titan-quiet-1.log](../../work/ocr-speedup/titan-quiet-1.log)、[titan-quiet-2.log](../../work/ocr-speedup/titan-quiet-2.log) | 道具の出したログ |
-| [titan-shared-partial.jsonl](../../work/ocr-speedup/titan-shared-partial.jsonl)、[titan-shared-partial.state.txt](../../work/ocr-speedup/titan-shared-partial.state.txt) | ほかの頼みを断らせずに流して、途中で止めたぶん(数字には使わない) |
+| [titan-quiet-1.summary.md](../../../work/ocr-speedup/titan-quiet-1.summary.md)、[titan-quiet-2.summary.md](../../../work/ocr-speedup/titan-quiet-2.summary.md) | 道具(`ocr_tune_summary.py`)が出した表と、文字が違う所 |
+| [titan-quiet-1.jsonl](../../../work/ocr-speedup/titan-quiet-1.jsonl)、[titan-quiet-2.jsonl](../../../work/ocr-speedup/titan-quiet-2.jsonl) | 1 回ごとの秒と、返った文字 |
+| [titan-quiet-1.state.json](../../../work/ocr-speedup/titan-quiet-1.state.json)、[titan-quiet-2.state.json](../../../work/ocr-speedup/titan-quiet-2.state.json) | 窓口の様子(前、`off` のあいだ、戻したあと) |
+| [titan-quiet-1.env.txt](../../../work/ocr-speedup/titan-quiet-1.env.txt)、[titan-quiet-2.env.txt](../../../work/ocr-speedup/titan-quiet-2.env.txt) | 版、`nvidia-smi`、`free -h`(`off` にしたあと、測る前) |
+| [titan-quiet-1.log](../../../work/ocr-speedup/titan-quiet-1.log)、[titan-quiet-2.log](../../../work/ocr-speedup/titan-quiet-2.log) | 道具の出したログ |
+| [titan-shared-partial.jsonl](../../../work/ocr-speedup/titan-shared-partial.jsonl)、[titan-shared-partial.state.txt](../../../work/ocr-speedup/titan-shared-partial.state.txt) | ほかの頼みを断らせずに流して、途中で止めたぶん(数字には使わない) |
 
 ## Step 2: ほかの手法を調べて、測る(2026-12-02)
 
@@ -102,8 +102,8 @@
 
 ### 測り方
 
-- Step 1 と同じ(titan、同じ 17 枚、数えない 1 回のあと 5 回、`Reader` を直に呼ぶ、合計の秒は 1 枚ごとの中央値を足したもの)。測るあいだは、窓口を `off` にした([tools/quiet_run.py](../../tools/quiet_run.py))。
-- 道具: [tools/ocr_speedup_bench.py](../../tools/ocr_speedup_bench.py)(手法の名前と中身は、頭の `TUNES`。部品の名前は `PARTS`)、[tools/ocr_speedup_runs.sh](../../tools/ocr_speedup_runs.sh)(何本も続けて流す)、[tools/ocr_speedup_parts.py](../../tools/ocr_speedup_parts.py)(部品ごとの表)。`rep-fast` と `tf32` の中身は、spark-ai-lab の `ocr_tune.py` のものを呼ぶ。
+- Step 1 と同じ(titan、同じ 17 枚、数えない 1 回のあと 5 回、`Reader` を直に呼ぶ、合計の秒は 1 枚ごとの中央値を足したもの)。測るあいだは、窓口を `off` にした([tools/quiet_run.py](../../../tools/quiet_run.py))。
+- 道具: [tools/ocr_speedup_bench.py](../../../tools/ocr_speedup_bench.py)(手法の名前と中身は、頭の `TUNES`。部品の名前は `PARTS`)、[tools/ocr_speedup_runs.sh](../../../tools/ocr_speedup_runs.sh)(何本も続けて流す)、[tools/ocr_speedup_parts.py](../../../tools/ocr_speedup_parts.py)(部品ごとの表)。`rep-fast` と `tf32` の中身は、spark-ai-lab の `ocr_tune.py` のものを呼ぶ。
 - 4 回に分けて流した。どの回も、はじめに「何もしない」を 1 本流して、文字を比べる元にした。「何もしない」の合計は、4 回とも 8.39〜8.42 秒(Step 1 は 8.41、8.48 秒)。
 
 | 回 | 時刻 | 本数 | 中身 |
@@ -268,10 +268,74 @@
 
 | 回 | ファイル |
 |---|---|
-| `parts-1` | [summary](../../work/ocr-speedup/parts-1.summary.md)、[jsonl](../../work/ocr-speedup/parts-1.jsonl)、[state](../../work/ocr-speedup/parts-1.state.json)、[env](../../work/ocr-speedup/parts-1.env.txt)、[log](../../work/ocr-speedup/parts-1.log) |
-| `tunes-1` | [summary](../../work/ocr-speedup/tunes-1.summary.md)、[jsonl](../../work/ocr-speedup/tunes-1.jsonl)、[state](../../work/ocr-speedup/tunes-1.state.json)、[env](../../work/ocr-speedup/tunes-1.env.txt)、[log](../../work/ocr-speedup/tunes-1.log) |
-| `tunes-2` | [summary](../../work/ocr-speedup/tunes-2.summary.md)、[jsonl](../../work/ocr-speedup/tunes-2.jsonl)、[state](../../work/ocr-speedup/tunes-2.state.json)、[env](../../work/ocr-speedup/tunes-2.env.txt)、[log](../../work/ocr-speedup/tunes-2.log) |
-| `tunes-3` | [summary](../../work/ocr-speedup/tunes-3.summary.md)、[jsonl](../../work/ocr-speedup/tunes-3.jsonl)、[state](../../work/ocr-speedup/tunes-3.state.json)、[env](../../work/ocr-speedup/tunes-3.env.txt)、[log](../../work/ocr-speedup/tunes-3.log) |
+| `parts-1` | [summary](../../../work/ocr-speedup/parts-1.summary.md)、[jsonl](../../../work/ocr-speedup/parts-1.jsonl)、[state](../../../work/ocr-speedup/parts-1.state.json)、[env](../../../work/ocr-speedup/parts-1.env.txt)、[log](../../../work/ocr-speedup/parts-1.log) |
+| `tunes-1` | [summary](../../../work/ocr-speedup/tunes-1.summary.md)、[jsonl](../../../work/ocr-speedup/tunes-1.jsonl)、[state](../../../work/ocr-speedup/tunes-1.state.json)、[env](../../../work/ocr-speedup/tunes-1.env.txt)、[log](../../../work/ocr-speedup/tunes-1.log) |
+| `tunes-2` | [summary](../../../work/ocr-speedup/tunes-2.summary.md)、[jsonl](../../../work/ocr-speedup/tunes-2.jsonl)、[state](../../../work/ocr-speedup/tunes-2.state.json)、[env](../../../work/ocr-speedup/tunes-2.env.txt)、[log](../../../work/ocr-speedup/tunes-2.log) |
+| `tunes-3` | [summary](../../../work/ocr-speedup/tunes-3.summary.md)、[jsonl](../../../work/ocr-speedup/tunes-3.jsonl)、[state](../../../work/ocr-speedup/tunes-3.state.json)、[env](../../../work/ocr-speedup/tunes-3.env.txt)、[log](../../../work/ocr-speedup/tunes-3.log) |
 
 - 部品ごとの表は、`python3 tools/ocr_speedup_parts.py work/ocr-speedup/tunes-1.jsonl` で出る(`tunes-2`、`tunes-3` には、組み合わせを入れたあとの表がある)。
 - `tunes-3` の「`enc-fp16` と `tiny`」の 1 本(5.99 秒)は、使わない(手法を入れる順のせいで、軽いモデルに替えたときに、ほかの手法が外れた)。
+
+## Step 4: 組み合わせ A を入れて、確かめる(2026-12-03)
+
+### まとめ
+
+- 組み合わせ A(Step 2-3)を、`localai/ocr.py` の `speed_up` と `models/ocr/run.sh` に入れた。中身と名前は `localai/ocr.py` の頭。
+- titan で、入れる前と後を、同じ時に測った。17 枚の合計(1 枚ごとの中央値を足したもの):
+
+| 測り方 | 前 | 後 | 差 | 文字 |
+|---|---|---|---|---|
+| `Reader` を直に呼ぶ(数えない 1 回のあと 5 回) | 8.38 秒 | 6.19 秒 | −26% | 17 枚とも、前と同じ |
+| 窓口の `/api/ocr` ごしの `modelSeconds`(4 回通して、2 回目からの 3 回) | 8.34 秒 | 6.23 秒 | −25% | 17 枚とも、Markdown が調査のとき(spark-ai-lab の `out/yomitoku-dewarp/`)と同じ |
+
+- Step 2-3 で測った A(6.22〜6.24 秒)と同じ速さになった。
+- CPU の秒(`Reader` を直に。17 枚の合計): 29.2 → 12.0 秒。
+- 読み込みの秒、GPU のメモリは、変わらない: 試しの窓口の worker の読み込み(慣らしの 1 枚まで)が 4.86 → 4.73 秒。PyTorch が取った GPU のメモリの山(`Reader` を直に)が 3,422 → 3,158 MiB。
+- 常駐の窓口の OCR の worker は、測りのあと(07:20)に起き直して、工夫が入った形で動いている(ログに「速くする工夫: forward、batch、det-pre、cv」。`OMP_NUM_THREADS=4`)。
+
+### 測り方
+
+- マシン: titan(RTX 3090 Ti 24GB、WSL2)。torch 2.11.0+cu128、yomitoku 0.16.3(Step 1、Step 2 と同じ)。
+- 流し方: `TOKEN=<鍵> python3 tools/quiet_run.py --state work/ocr-speedup/verify-1.state.json -- tools/ocr_speedup_verify.sh verify-1 <前のコードのフォルダ>`。前のコードは、入れる前のコミット(`4f1ffd9`)を `git worktree` で出したもの。
+- `Reader` を直に呼ぶ測り: Step 2 と同じ道具(`tools/ocr_speedup_bench.py`)。前は工夫を入れない `Reader`(`Reader(fast=False)`、`OMP_NUM_THREADS` 無し)、後は入っている工夫ごとの `Reader`(`--shipped`、`OMP_NUM_THREADS=4`)。
+- 窓口ごしの測り: 常駐の窓口を `off` にしているあいだに、試しの窓口を別のポート(127.0.0.1 だけ、`idle`)に、前のコードと後のコードで 1 つずつ起こし、`tools/ocr_compare.py --repeat 4` で 17 枚を 4 回通した。秒は、返りの `modelSeconds`。
+- ほかの頼みは断って測った。常駐の窓口は、07:17:05 から 07:20:03 まで `off`(約 3 分)。前は `keep`、文字起こしのつなぎが 1 本。戻したあと、`keep`、STT、TTS、OCR が `ready`、つなぎは 07:20:28 に 1 本つなぎ直した。
+
+### 1 枚ごとの秒(titan)
+
+| 画像 | 直に: 前 | 直に: 後 | 窓口ごし: 前 | 窓口ごし: 後 |
+|---|---|---|---|---|
+| `book-en-1` | 0.696 | 0.460 | 0.683 | 0.467 |
+| `book-en-1-photo` | 0.636 | 0.415 | 0.613 | 0.420 |
+| `book-en-2col` | 1.483 | 0.853 | 1.429 | 0.870 |
+| `book-ja-horiz` | 0.567 | 0.403 | 0.561 | 0.398 |
+| `book-ja-vert-1` | 0.430 | 0.288 | 0.424 | 0.292 |
+| `book-ja-vert-1-photo` | 0.409 | 0.284 | 0.418 | 0.280 |
+| `book-ja-vert-ruby` | 0.519 | 0.371 | 0.514 | 0.373 |
+| `doc-ja-form` | 0.385 | 0.365 | 0.388 | 0.366 |
+| `doc-ja-form-photo` | 0.343 | 0.345 | 0.349 | 0.339 |
+| `scr-en-dialog` | 0.377 | 0.364 | 0.378 | 0.355 |
+| `scr-en-docs` | 0.450 | 0.388 | 0.464 | 0.384 |
+| `scr-en-small` | 0.482 | 0.293 | 0.495 | 0.297 |
+| `scr-ja-article` | 0.391 | 0.326 | 0.406 | 0.324 |
+| `scr-ja-chat` | 0.340 | 0.268 | 0.346 | 0.275 |
+| `scr-ja-settings` | 0.309 | 0.247 | 0.305 | 0.259 |
+| `scr-ja-subtitle` | 0.228 | 0.190 | 0.225 | 0.194 |
+| `scr-mix-table` | 0.339 | 0.326 | 0.346 | 0.332 |
+
+- 文字の多いページ(本)ほど縮む(`book-en-2col` は 1.48 → 0.85 秒)。文字の少ない帳票(`doc-ja-form`、`scr-mix-table`)は、ほとんど変わらない。
+
+### 残っていること
+
+- 「文字が変わらない」は、試しの 17 枚で変わらなかった、ということ(Step 2 の「気づいたこと」)。ほかの画像では、1 度に読む行を増やす工夫(`batch`)で変わることが、ありうる。
+- スレッドの数(`LOCAL_AI_OCR_OMP_THREADS` 4、`LOCAL_AI_OCR_CV_THREADS` 8)は、titan で選んだもの。spark に移すときは、選び直す。
+- YomiToku の版を上げると、工夫は入らなくなる(ログに 1 行出て、元の速さで動く)。上げたら、`localai/ocr.py` の `TUNED_YOMITOKU` と `FORWARD_EDITS` を見直して、測り直す。
+
+### ファイル(`work/ocr-speedup/`。リポジトリには入れない)
+
+| 中身 | ファイル |
+|---|---|
+| `Reader` を直に呼ぶ測り | [summary](../../../work/ocr-speedup/verify-1.summary.md)、[jsonl](../../../work/ocr-speedup/verify-1.jsonl)、[env](../../../work/ocr-speedup/verify-1.env.txt)、[log](../../../work/ocr-speedup/verify-1.log) |
+| 窓口ごしの測り(前) | [compare.json](../../../work/ocr-speedup/verify-1-api-before/compare.json)、[compare.log](../../../work/ocr-speedup/verify-1-api-before/compare.log)、[server.log](../../../work/ocr-speedup/verify-1-api-before/server.log) |
+| 窓口ごしの測り(後) | [compare.json](../../../work/ocr-speedup/verify-1-api-after/compare.json)、[compare.log](../../../work/ocr-speedup/verify-1-api-after/compare.log)、[server.log](../../../work/ocr-speedup/verify-1-api-after/server.log) |
+| 常駐の窓口の様子(前、`off` のあいだ、後) | [state](../../../work/ocr-speedup/verify-1.state.json) |

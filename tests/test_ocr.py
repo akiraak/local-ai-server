@@ -66,5 +66,61 @@ class OpenImage(unittest.TestCase):
             ocr.MAX_PIXELS = old
 
 
+class SpeedUp(unittest.TestCase):
+    """速くする工夫の、入れ方(GPU も yomitoku も要らないところ)。"""
+
+    def fake_source(self) -> str:
+        return "def forward(self):\n" + ocr.FORWARD_EDITS[0][0] + "        if (True\n            " + ocr.FORWARD_EDITS[1][0] + "\n        ):\n            pass\n"
+
+    def test_forward_source_is_rewritten(self):
+        src = ocr.fast_forward_source(self.fake_source())
+        for old, new in ocr.FORWARD_EDITS:
+            self.assertNotIn(old, src)
+            self.assertIn(new, src)
+
+    def test_forward_source_with_another_shape(self):
+        src = self.fake_source()
+        self.assertIsNone(ocr.fast_forward_source("def forward(self):\n    pass\n"))
+        self.assertIsNone(ocr.fast_forward_source(src + ocr.FORWARD_EDITS[0][0]))  # 元が 2 か所
+        self.assertIsNone(ocr.fast_forward_source(src.replace(ocr.FORWARD_EDITS[1][0], "")))  # 2 つ目の元が無い
+
+    def test_steps_that_fail_are_skipped(self):
+        seen = []
+
+        def bad(analyzer):
+            raise RuntimeError("形が違う")
+
+        steps = (("a", seen.append), ("b", bad), ("c", seen.append))
+        self.assertEqual(ocr.speed_up("analyzer", ocr.TUNED_YOMITOKU, steps), ["a", "c"])
+        self.assertEqual(seen, ["analyzer", "analyzer"])
+
+    def test_another_version_is_left_alone(self):
+        seen = []
+        self.assertEqual(ocr.speed_up("analyzer", "9.9.9", (("a", seen.append),)), [])
+        self.assertEqual(seen, [])
+
+    def test_cv_threads(self):
+        self.assertEqual(ocr.cv_threads({}), 8)
+        self.assertEqual(ocr.cv_threads({"LOCAL_AI_OCR_CV_THREADS": ""}), 8)
+        self.assertEqual(ocr.cv_threads({"LOCAL_AI_OCR_CV_THREADS": "2"}), 2)
+        self.assertEqual(ocr.cv_threads({"LOCAL_AI_OCR_CV_THREADS": "0"}), 1)
+
+    def test_installed_yomitoku_has_the_lines(self):
+        """入っている YomiToku の `forward` に、置き換えの元が 1 か所ずつあり、書き換えたものが Python として読める。"""
+        try:
+            import yomitoku
+            from yomitoku.models.parseq import PARSeq
+        except ImportError:
+            self.skipTest("yomitoku が無い(`venv-ocr` の Python で動かすと見る)")
+        if yomitoku.__version__ != ocr.TUNED_YOMITOKU:
+            self.skipTest(f"yomitoku {yomitoku.__version__}(確かめた版は {ocr.TUNED_YOMITOKU})")
+        import inspect
+        import textwrap
+
+        src = ocr.fast_forward_source(textwrap.dedent(inspect.getsource(PARSeq.forward)))
+        self.assertIsNotNone(src)
+        compile(src, "forward", "exec")
+
+
 if __name__ == "__main__":
     unittest.main()

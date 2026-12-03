@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# OCR(YomiToku)を速くする工夫を、工夫ごとに測る(docs/plans/ocr-speedup.md の Step 1)。GPU のあるマシン(titan)で動かす。
+# OCR(YomiToku)を速くする工夫を、工夫ごとに測る(docs/plans/archive/ocr-speedup.md の Step 1)。GPU のあるマシン(titan)で動かす。
 #
 #   TOKEN=<鍵> python3 tools/quiet_run.py --state work/ocr-speedup/<名前>.state.json -- tools/ocr_tune_bench.sh <名前>
 #

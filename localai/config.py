@@ -17,6 +17,8 @@
 | `LOCAL_AI_VOICE` | `girl-ja-s2` | 既定の声(声の一覧の名前) |
 | `LOCAL_AI_VOICE_DIR` | `<DATA_DIR>/voice` | 手本の声の音の置き場所 |
 | `LOCAL_AI_LIVE_MAX` | `4` | 流れてくる音の文字起こし(`/api/listen`)の、同時のつなぎの上限。つなぎ 1 本につき worker を 1 つ起こし、GPU のメモリを約 1.3 GB 使う |
+| `LOCAL_AI_OCR_OMP_THREADS` | `4` | OCR(YomiToku)の worker で、PyTorch が CPU の計算に使うスレッドの数(`models/ocr/run.sh` が `OMP_NUM_THREADS` に入れる)。マシンを替えたら選び直す |
+| `LOCAL_AI_OCR_CV_THREADS` | `8` | OCR(YomiToku)の worker で、OpenCV が使うスレッドの数(`localai/ocr.py`)。マシンを替えたら選び直す |
 | `LOCAL_AI_GAME_WATCH` | `0` | `1` で、ゲームを見張り、ゲーム中はモデルを降ろす(`localai/games.py`。WSL の中から Windows のコマンドを呼ぶ) |
 | `LOCAL_AI_GAME_KEEP_LIVE` | `1` | ゲーム中も、流れてくる音の文字起こし(`/api/listen`)を続けるか。`0` で、ゲーム中は止めて断る(手で `off` にしたときは、いつも止める) |
 | `LOCAL_AI_GAME_STEAM` | `1` | 見張るとき、Steam のゲーム(`RunningAppID`)を見るか |

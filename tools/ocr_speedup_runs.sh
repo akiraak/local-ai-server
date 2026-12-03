@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# OCR を速くする手法を、続けて測る(docs/plans/ocr-speedup.md の Step 2)。`tools/ocr_speedup_bench.py` を、渡した数だけ流す。
+# OCR を速くする手法を、続けて測る(docs/plans/archive/ocr-speedup.md の Step 2)。`tools/ocr_speedup_bench.py` を、渡した数だけ流す。
 #
 #   TOKEN=<鍵> python3 tools/quiet_run.py --state work/ocr-speedup/<名前>.state.json -- \
 #     tools/ocr_speedup_runs.sh <名前> '' '--tune serial' 'omp1 --tune rep-fast' '--parts --sync --tune serial'
