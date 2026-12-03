@@ -13,7 +13,7 @@
   - 新しいつなぎは、前のつなぎを閉じずに足す。終わったつなぎだけを抜く。
   - 手で `off` にしたとき(`stop_live`)は、全部を閉じる。ゲームの見張りが `off` にしたとき(`LOCAL_AI_GAME_KEEP_LIVE`)は、今までと同じく全部を続ける(`0` なら全部を閉じる)。
 - 本数の上限: `LOCAL_AI_LIVE_MAX`(既定 4。2026-12-01、利用者)。超えたつなぎは、握手の前に 503 で断る。
-  - わけ: GPU は 1 枚を、ほかのもの(ゲームなど)と分け合う。つなぎ 1 本で GPU のメモリ +1,330 MiB 前後(titan で測った値。[live-transcribe の結果](archive/live-transcribe-results.md))。4 本で 5.3 GB ほど。
+  - わけ: GPU は 1 枚を、ほかのもの(ゲームなど)と分け合う。つなぎ 1 本で GPU のメモリ +1,330 MiB 前後(titan で測った値。[live-transcribe の結果](live-transcribe-results.md))。4 本で 5.3 GB ほど。
   - 数えるのは、握手を済ませたつなぎ。数を確かめてから足すまでを、ロックの中で 1 度にする(同時に来ても上限を超えないように)。
 - `/api/status` の `live` の形を変える(2026-12-01、利用者): `connected`(1 本でもつながっているか。今と同じ意味で残す)、`count`、`max`、`sessions`(1 本ずつの様子に、相手のアドレス `peer` を足す)。細かい形は `server.py` の頭に書く。
   - 読んでいる所: spark-ai-lab のコードには見つからなかった(2026-12-01 に grep)。リポジトリの中では `tests/test_listen.py` と `docs/specs/local-ai-server.md`。

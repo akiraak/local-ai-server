@@ -1,5 +1,15 @@
 # DONE
 
+- [x] 2026-12-03 文字起こしのつなぎ(`/api/listen`)を、同時に複数持てるようにする(利用者、2026-12-01) [plan](docs/plans/archive/live-multi.md) [結果](docs/plans/archive/live-multi-results.md)
+  - 結果: 窓口がつなぎを集まりで持つ形にした。上限は `LOCAL_AI_LIVE_MAX`(既定 4)で、超えたつなぎは 503。`/api/status` の `live` は `connected`、`count`、`max`、`sessions`(2026-12-01、利用者の決定)
+  - 決定(2026-12-01、利用者): 「local-ai-server は API サーバなので、複数の PC から使えないとおかしい」
+  - 派生元: spark-ai-lab の「pc-audio-log を spark に入れる」(sx360 と spark の両方で pc-audio-log を動かす。spark-ai-lab の `docs/plans/pc-audio-log-spark.md`)
+  - [x] Step 1: 窓口でつなぎを集まりで持つ。上限、`/api/status`、テスト、文書
+  - [x] Step 2: titan で入れて起こし直し、2 本を同時につないで確かめる
+    - 2026-12-01 17:21: 起こし直して、2 本(+ sx360 の 1 本)を同時につなぎ、どれも切られずに `segment` が返った。GPU のメモリは 2 本で +2,926 MiB(titan。1 本あたり約 1,460 MiB)
+    - sx360 の pc-audio-log の文字起こしは、続いていた(2026-12-01 20:03〜20:06。sx360 と spark を同時に動かし、titan の `live` が `count: 2`、sx360 のつなぎの `audioSeconds` が 0.0 → 46.0)。sx360 の `app.log` は見ていない。これで済んだとして閉じた(2026-12-03、利用者)
+  - 残したこと: `sessions` の `peer` は、中継が titan の中からつなぐので、どれも `127.0.0.1`。どの PC のつなぎかを分けたくなったら、中継から名前を渡す形を考える(TBD)
+
 - [x] 2026-12-03 OCR(YomiToku)を速くする工夫を、titan で確かめて、効けば入れる(利用者、2026-12-02) [plan](docs/plans/archive/ocr-speedup.md) [結果](docs/plans/archive/ocr-speedup-results.md)
   - 結果: 文字を変えない組み合わせ A を入れた。titan で、試しの 17 枚の合計が 8.38 → 6.19 秒(−26%。窓口の `/api/ocr` ごしの `modelSeconds` は 8.34 → 6.23 秒)。返る文字は 17 枚とも同じ
   - 利用者(2026-12-02): 「確かめる。local-ai-server の TODO に指示を書いて」

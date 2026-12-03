@@ -11,7 +11,7 @@
   実際の速さ(0.1 秒ずつ)で流し、流し終えたら標準入力を閉じる(中継が `end` を送る)。
 - 流しているあいだ、0.5 秒ごとに `/api/status` の `live.count` と、`nvidia-smi` の GPU のメモリを見る。
 - 結果(本ごとの `segment` の数、`error`、終わりの番号、最初と最後の文字、本数と GPU のメモリの最大)を、JSON で標準出力に。
-- 使った結果: docs/plans/live-multi-results.md(2026-12-01)。
+- 使った結果: docs/plans/archive/live-multi-results.md(2026-12-01)。
 """
 
 import json

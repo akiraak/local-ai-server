@@ -11,7 +11,7 @@
 
 - 入れて起こし直した(`systemctl --user restart local-ai-server`)。`/api/status` の `live` が新しい形(`{"connected": false, "count": 0, "max": 4, "sessions": []}`)になった。
 - sx360 の pc-audio-log は、起こし直しで切れてから、ひとりでにつなぎ直した(17:20:47 のログに「始まり(…、1 本目)」)。
-- 道具: [tools/live_multi_check.py](../../tools/live_multi_check.py)。spark-ai-lab の中継(`apps/pc-audio-log/worker/run.sh`)を 2 つ起こし、採点用の音(`ja-ref-01`、`en-news-01`。どちらも 90 秒)を実際の速さで流した。結果の JSON: [work/live-multi/check-2.json](../../work/live-multi/check-2.json)。
+- 道具: [tools/live_multi_check.py](../../../tools/live_multi_check.py)。spark-ai-lab の中継(`apps/pc-audio-log/worker/run.sh`)を 2 つ起こし、採点用の音(`ja-ref-01`、`en-news-01`。どちらも 90 秒)を実際の速さで流した。結果の JSON: [work/live-multi/check-2.json](../../../work/live-multi/check-2.json)。
 - 同時のつなぎは、sx360 の 1 本と合わせて最大 3 本(`live.count` の最大が 3)。
 
 | 音 | 終わりの番号 | `segment` | `partial` | 最初の `segment` までの秒 | `error` |
@@ -26,4 +26,9 @@
 
 ## sx360 の文字起こしが続いているか
 
-- TBD(sx360 の `%LOCALAPPDATA%\spark-ai-lab\pc-audio-log\app.log` で確かめる)。17:23 の時点で、sx360 のつなぎは `ready` だが、`audioSeconds` が 0.0(起こし直す前のつなぎも 0.0 だった。sx360 で音が鳴っていないと見られる)。
+- 続いていた(2026-12-01 20:03〜20:06。spark-ai-lab の「pc-audio-log を spark に入れる」の Step 4 で、sx360 と spark を同時に動かしたとき。記録は spark-ai-lab の `docs/plans/pc-audio-log-spark-results.md`)。
+  - 利用者が sx360 と spark の両方で音を鳴らし、両方で文字が入ったのを、画面で確かめた。
+  - titan の `/api/status` の `live` は `count: 2`。sx360 のつなぎの `audioSeconds` が 0.0 → 46.0 に進み、spark のつなぎと、どちらも切られなかった。
+  - titan の中継のプロセスは、sx360 のものが 17:20:47(起こし直しのあとの、つなぎ直し)から同じ pid のままで、つなぎ直していない。
+- sx360 の `%LOCALAPPDATA%\spark-ai-lab\pc-audio-log\app.log` は見ていない(spark の WSL から sx360 に ssh が通らない)。上の 3 つで済んだとして、タスクを閉じた(2026-12-03、利用者)。
+- 17:23 の時点で、sx360 のつなぎは `ready` だが、`audioSeconds` が 0.0(起こし直す前のつなぎも 0.0 だった。sx360 で音が鳴っていないと見られる)。
